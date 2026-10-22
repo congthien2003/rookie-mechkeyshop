@@ -1,5 +1,6 @@
 ﻿using Infrastructure.ApiClient.MassTransit.Consumer;
 using MassTransit;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 namespace Infrastructure.ApiClient.MassTransit
@@ -18,11 +19,9 @@ namespace Infrastructure.ApiClient.MassTransit
                 busConfigurator.UsingRabbitMq((context, config) =>
                 {
 
-                    config.Host("localhost", "/", h =>
-                    {
-                        h.Username("guest");
-                        h.Password("guest");
-                    });
+                    var connectionString = builder.Configuration.GetConnectionString("rabbitmq")
+                        ?? "amqp://guest:guest@localhost:5672/";
+                    config.Host(new Uri(connectionString), _ => { });
 
                     config.ReceiveEndpoint("delete-image", e =>
                     {

@@ -9,11 +9,15 @@ namespace Infrastructure.ApiClient.Redis
     {
         public static IHostApplicationBuilder AddRedisCache(this IHostApplicationBuilder builder)
         {
-            builder.Services.AddSingleton<IConnectionMultiplexer>(ConnectionMultiplexer.Connect(builder.Configuration.GetConnectionString("Redis")));
+            var connectionString = builder.Configuration.GetConnectionString("Redis")
+                ?? throw new KeyNotFoundException("Not found Redis Connection in Mechkey Infrastructure");
+
+            builder.Services.AddSingleton<IConnectionMultiplexer>(
+                _ => ConnectionMultiplexer.Connect(connectionString));
 
             builder.Services.AddStackExchangeRedisCache(options =>
             {
-                options.Configuration = builder.Configuration.GetSection("Redis:ConnectionString").Value;
+                options.Configuration = connectionString;
             });
 
             return builder;

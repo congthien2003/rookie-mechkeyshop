@@ -35,11 +35,9 @@ builder.Services.AddMassTransit(busConfigurator =>
     busConfigurator.UsingRabbitMq((context, config) =>
     {
 
-        config.Host("localhost", "/", h =>
-        {
-            h.Username("guest");
-            h.Password("guest");
-        });
+        var connectionString = builder.Configuration.GetConnectionString("rabbitmq")
+            ?? "amqp://guest:guest@localhost:5672/";
+        config.Host(new Uri(connectionString), _ => { });
 
         config.ReceiveEndpoint("email", e =>
         {

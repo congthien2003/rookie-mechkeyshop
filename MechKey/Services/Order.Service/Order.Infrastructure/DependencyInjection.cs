@@ -23,16 +23,13 @@ namespace Order.Infrastructure
                 {
                     busConfigurator.SetKebabCaseEndpointNameFormatter();
                     busConfigurator.AddConsumer<OrderCreatedConsumer>();
-                    busConfigurator.UsingRabbitMq((context, config) =>
+                    busConfigurator.UsingRabbitMq((context, busConfig) =>
                     {
+                        var connectionString = config.GetConnectionString("rabbitmq")
+                            ?? "amqp://guest:guest@localhost:5672/";
+                        busConfig.Host(new Uri(connectionString), _ => { });
 
-                        config.Host("localhost", "/", h =>
-                        {
-                            h.Username("guest");
-                            h.Password("guest");
-                        });
-
-                        config.ReceiveEndpoint("order-created", e =>
+                        busConfig.ReceiveEndpoint("order-created", e =>
                         {
                             e.ConfigureConsumer<OrderCreatedConsumer>(context);
                         });
