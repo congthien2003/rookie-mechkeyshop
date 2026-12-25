@@ -32,14 +32,16 @@ public class DeleteCategoryHandler : IRequestHandler<DeleteCategoryCommand, Resu
 
     public async Task<Result> Handle(DeleteCategoryCommand request, CancellationToken ct)
     {
-        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id, ct);
+        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id && !c.IsDeleted, ct);
         if (entity == null)
         {
             _logger.LogWarning("Category not found in {Method}. CategoryId: {CategoryId}", nameof(Handle), request.Id);
             throw new CategoryNotFoundException();
         }
 
-        _dbContext.Categories.Remove(entity);
+        entity.IsDeleted = true;
+        entity.LastUpdatedAt = DateTime.UtcNow;
+
         await _dbContext.SaveChangesAsync(ct);
         await _redisService.RemoveByPrefixAsync("category", ct);
 

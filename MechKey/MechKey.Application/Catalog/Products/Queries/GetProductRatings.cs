@@ -6,7 +6,7 @@ using Shared.Common;
 using Shared.Mapping.Interfaces;
 using Shared.ViewModels.Product;
 
-namespace MechKey.Application.Catalog.Products.Queries;
+namespace Application.Catalog.Products.Queries;
 
 public class GetProductRatingsQuery : IRequest<Result<PagedResult<ProductRatingModel>>>
 {
@@ -31,8 +31,8 @@ public class GetProductRatingsHandler : IRequestHandler<GetProductRatingsQuery, 
     public async Task<Result<PagedResult<ProductRatingModel>>> Handle(GetProductRatingsQuery request, CancellationToken ct)
     {
         var query = _dbContext.ProductRatings
-            .Where(pr => pr.ProductId == request.ProductId)
-            .AsQueryable();
+            .AsNoTracking()
+            .Where(pr => pr.ProductId == request.ProductId);
 
         if (request.AscOrder)
         {
@@ -43,22 +43,18 @@ public class GetProductRatingsHandler : IRequestHandler<GetProductRatingsQuery, 
             query = query.OrderByDescending(pr => pr.Id);
         }
 
-        var data = await query
+        var totalItems = await query.CountAsync(ct);
+        var ratings = await query
             .Take(request.PageSize)
             .Include(pr => pr.User)
-            .Select(pr => _productRatingMapping.ToProductRatingModel(pr))
             .ToListAsync(ct);
-
-        var totalItems = await _dbContext.ProductRatings
-            .Where(pr => pr.ProductId == request.ProductId)
-            .CountAsync(ct);
 
         var result = new PagedResult<ProductRatingModel>
         {
             Page = 1,
             PageSize = request.PageSize,
             TotalItems = totalItems,
-            Items = data,
+            Items = _productRatingMapping.ToListProductRatingModel(ratings),
             TotalPages = (int)Math.Ceiling(totalItems / (double)request.PageSize)
         };
 

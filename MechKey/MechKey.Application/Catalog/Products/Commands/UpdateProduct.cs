@@ -1,12 +1,10 @@
 using Application.Comoon;
-using Application.Events;
+using Application.Interfaces;
 using Application.Interfaces.IApiClient.Redis;
-using Application.Interfaces.IApiClient.Supabase;
-using Domain.Entity;
+using Application.Interfaces.IServices;
 using Domain.Exceptions;
-using Domain.IRepositories;
-using EventBus;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Shared.Mapping.Interfaces;
@@ -50,25 +48,22 @@ public class UpdateProductValidator
 
 public class UpdateProductHandler : IRequestHandler<UpdateProductCommand, Result<ProductModel>>
 {
-    private readonly IProductRepository<Product> _repository;
+    private readonly IApplicationDbContext _dbContext;
     private readonly IRedisService _redisService;
-    private readonly ISupabaseService _supabaseService;
-    private readonly IEventBus _eventBus;
+    private readonly IImageService _imageService;
     private readonly IProductMapping _productMapping;
     private readonly ILogger<UpdateProductHandler> _logger;
 
     public UpdateProductHandler(
-        IProductRepository<Product> repository,
+        IApplicationDbContext dbContext,
         IRedisService redisService,
-        ISupabaseService supabaseService,
-        IEventBus eventBus,
+        IImageService imageService,
         IProductMapping productMapping,
         ILogger<UpdateProductHandler> logger)
     {
-        _repository = repository;
+        _dbContext = dbContext;
         _redisService = redisService;
-        _supabaseService = supabaseService;
-        _eventBus = eventBus;
+        _imageService = imageService;
         _productMapping = productMapping;
         _logger = logger;
     }
@@ -77,33 +72,22 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand, Result
     {
         UpdateProductValidator.Validate(request);
 
-        var entity = await _repository.GetByIdAsync(request.Id, ct);
+        var entity = await _dbContext.Products
+            .Include(p => p.Category)
+            .Include(p => p.ProductRatings)
+            .FirstOrDefaultAsync(p => p.Id == request.Id && !p.IsDeleted, ct);
         if (entity == null)
         {
             _logger.LogWarning("Product not found in {Method}. ProductId: {ProductId}", nameof(Handle), request.Id);
             throw new ProductNotFoundException();
         }
 
+        string? replacedImageUrl = null;
         if (!string.IsNullOrEmpty(request.ImageData))
         {
-            var base64Parts = request.ImageData.Split(',');
-            if (base64Parts.Length != 2)
-                throw new InvalidDataException("Base64 is invalid");
-
-            byte[] imageBytes = Convert.FromBase64String(base64Parts[1]);
-            var uploadImageResponse = await _supabaseService.UploadImage(imageBytes);
-
-            if (uploadImageResponse.IsSuccess)
-            {
-                entity.ImageUrl = uploadImageResponse.Data.PublicUrl;
-
-                await _eventBus.PublishAsync(new DeleteImageEvent
-                {
-                    Id = Guid.NewGuid(),
-                    CreatedAt = DateTime.UtcNow,
-                    Url = entity.ImageUrl,
-                }, ct);
-            }
+            var uploadedImage = await _imageService.UploadAsync(request.ImageData);
+            replacedImageUrl = entity.ImageUrl;
+            entity.ImageUrl = uploadedImage.PublicUrl;
         }
 
         entity.Name = request.Name;
@@ -113,9 +97,13 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand, Result
         entity.Variants = JsonConvert.SerializeObject(request.Variants);
         entity.IsDeleted = request.IsDeleted;
 
-        var result = await _repository.UpdateAsync(entity, ct);
+        await _dbContext.SaveChangesAsync(ct);
         await _redisService.RemoveByPrefixAsync("product", ct);
 
-        return Result<ProductModel>.Success("Update product success", _productMapping.ToProductModel(result));
+        // Only once the new URL is saved, so a failed update never loses the current image
+        if (!string.IsNullOrEmpty(replacedImageUrl))
+            await _imageService.RequestDeleteAsync(replacedImageUrl, ct);
+
+        return Result<ProductModel>.Success("Update product success", _productMapping.ToProductModel(entity));
     }
 }

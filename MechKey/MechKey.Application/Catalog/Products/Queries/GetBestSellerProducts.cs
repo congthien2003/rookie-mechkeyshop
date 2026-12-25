@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 using Shared.Mapping.Interfaces;
 using Shared.ViewModels.Product;
 
-namespace MechKey.Application.Catalog.Products.Queries;
+namespace Application.Catalog.Products.Queries;
 
 public class GetBestSellerProductsQuery : IRequest<Result<IEnumerable<ProductModel>>>
 {
@@ -34,9 +34,12 @@ public class GetBestSellerProductsHandler : IRequestHandler<GetBestSellerProduct
         try
         {
             var items = await _dbContext.Products
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted)
                 .OrderByDescending(p => p.SellCount)
                 .Take(4)
                 .Include(p => p.Category)
+                .Include(p => p.ProductRatings)
                 .ToListAsync(ct);
 
             return Result<IEnumerable<ProductModel>>.Success("Get Best seller", _productMapping.ToListProductModel(items));

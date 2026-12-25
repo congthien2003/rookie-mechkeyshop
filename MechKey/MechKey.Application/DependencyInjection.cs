@@ -19,14 +19,17 @@ namespace Application
             service.AddScoped<IOrderMapping, OrderMapping>();
             service.AddScoped<ICategoryMapping, CategoryMapping>();
 
-            // Register application services
+            // Shared services used by command/query handlers
+            service.AddScoped<IJwtManager, JwtManager>();
+            service.AddScoped<IImageService, ImageService>();
+            service.AddScoped<IProductSalesTracker, ProductSalesTracker>();
+
+            // Legacy use-case services, replaced by command/query handlers. Do not use in new code
             service.AddScoped<IApplicaionUserService, ApplicationUserService>();
             service.AddScoped<IAuthenticationService, AuthenticationService>();
             service.AddScoped<IProductService, ProductService>();
-            service.AddScoped<IProductSalesTracker, ProductSalesTracker>();
             service.AddScoped<IProductRatingService, ProductRatingService>();
             service.AddScoped<ICategoryService, CategoryService>();
-            service.AddScoped<IJwtManager, JwtManager>();
             service.AddScoped<IOrderService, OrderService>();
             service.AddScoped<IDashboardService, DashboardService>();
 

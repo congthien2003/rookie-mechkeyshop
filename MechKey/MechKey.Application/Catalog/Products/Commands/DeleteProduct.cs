@@ -1,9 +1,9 @@
 using Application.Comoon;
+using Application.Interfaces;
 using Application.Interfaces.IApiClient.Redis;
-using Domain.Entity;
 using Domain.Exceptions;
-using Domain.IRepositories;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Application.Catalog.Products.Commands;
@@ -15,30 +15,33 @@ public class DeleteProductCommand : IRequest<Result>
 
 public class DeleteProductHandler : IRequestHandler<DeleteProductCommand, Result>
 {
-    private readonly IProductRepository<Product> _repository;
+    private readonly IApplicationDbContext _dbContext;
     private readonly IRedisService _redisService;
     private readonly ILogger<DeleteProductHandler> _logger;
 
     public DeleteProductHandler(
-        IProductRepository<Product> repository,
+        IApplicationDbContext dbContext,
         IRedisService redisService,
         ILogger<DeleteProductHandler> logger)
     {
-        _repository = repository;
+        _dbContext = dbContext;
         _redisService = redisService;
         _logger = logger;
     }
 
     public async Task<Result> Handle(DeleteProductCommand request, CancellationToken ct)
     {
-        var entity = await _repository.GetByIdAsync(request.Id, ct);
+        var entity = await _dbContext.Products.FirstOrDefaultAsync(p => p.Id == request.Id && !p.IsDeleted, ct);
         if (entity == null)
         {
             _logger.LogWarning("Product not found in {Method}. ProductId: {ProductId}", nameof(Handle), request.Id);
             throw new ProductNotFoundException();
         }
 
-        await _repository.DeleteAsync(entity, ct);
+        entity.IsDeleted = true;
+        entity.LastUpdatedAt = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(ct);
         await _redisService.RemoveByPrefixAsync("product", ct);
 
         return Result.Success("Delete product success");

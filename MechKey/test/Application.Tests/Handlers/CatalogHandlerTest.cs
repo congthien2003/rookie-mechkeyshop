@@ -1,0 +1,228 @@
+using Application.Catalog.Categories.Commands;
+using Application.Catalog.Categories.Queries;
+using Application.Catalog.Products.Commands;
+using Application.Catalog.Products.Queries;
+using Application.Catalog.Queries;
+using Application.Interfaces.IServices;
+using Application.Interfaces.IUnitOfWork;
+using Domain.Entity;
+using Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Shared.Mapping.Implementations;
+using Shared.ViewModels.ImageUpload;
+
+namespace Application.Test.Handlers;
+
+public class CatalogHandlerTest : HandlerTestBase
+{
+    [Fact]
+    public async Task DeleteCategory_SoftDeletes_AndKeepsProducts()
+    {
+        var category = AddCategory();
+        AddProduct(category);
+        var handler = new DeleteCategoryHandler(Db, Redis.Object, NullLogger<DeleteCategoryHandler>.Instance);
+
+        await handler.Handle(new DeleteCategoryCommand { Id = category.Id }, default);
+
+        Assert.True((await Db.Categories.AsNoTracking().SingleAsync()).IsDeleted);
+        Assert.Equal(1, await Db.Products.CountAsync());
+        Redis.Verify(r => r.RemoveByPrefixAsync("category", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CategoryByIdHandlers_Throw_WhenCategoryIsSoftDeleted()
+    {
+        var id = AddCategory(isDeleted: true).Id;
+
+        await Assert.ThrowsAsync<CategoryNotFoundException>(() =>
+            new GetCategoryByIdHandler(Db, CategoryMapping, NullLogger<GetCategoryByIdHandler>.Instance)
+                .Handle(new GetCategoryByIdQuery { Id = id }, default));
+        await Assert.ThrowsAsync<CategoryNotFoundException>(() =>
+            new UpdateCategoryHandler(Db, Redis.Object, CategoryMapping, NullLogger<UpdateCategoryHandler>.Instance)
+                .Handle(new UpdateCategoryCommand { Id = id, Name = "x" }, default));
+        await Assert.ThrowsAsync<CategoryNotFoundException>(() =>
+            new DeleteCategoryHandler(Db, Redis.Object, NullLogger<DeleteCategoryHandler>.Instance)
+                .Handle(new DeleteCategoryCommand { Id = id }, default));
+    }
+
+    [Fact]
+    public async Task GetCategoryList_TotalItems_ExcludesSoftDeleted()
+    {
+        AddCategory("A");
+        AddCategory("B", isDeleted: true);
+
+        var result = await new GetCategoryListHandler(Db, Redis.Object, CategoryMapping)
+            .Handle(new GetCategoryListQuery(), default);
+
+        Assert.Equal("A", Assert.Single(result.Data.Items).Name);
+        Assert.Equal(1, result.Data.TotalItems);
+    }
+
+    [Fact]
+    public async Task GetProductList_ExcludesSoftDeleted_AndIncludesCategoryAndRating()
+    {
+        var category = AddCategory();
+        var product = AddProduct(category);
+        AddProduct(category, "Deleted", isDeleted: true);
+        AddRating(product, AddUser(), stars: 4);
+        Db.ChangeTracker.Clear();
+
+        var result = await new GetProductListHandler(Db, Redis.Object, ProductMapping)
+            .Handle(new GetProductListQuery(), default);
+
+        var item = Assert.Single(result.Data.Items);
+        Assert.Equal(category.Name, item.CategoryName);
+        Assert.Equal(4, item.TotalRating);
+        Assert.Equal(1, result.Data.TotalItems);
+    }
+
+    [Fact]
+    public async Task GetBestSeller_ExcludesSoftDeleted_AndIncludesRating()
+    {
+        var category = AddCategory();
+        var product = AddProduct(category);
+        AddProduct(category, "Deleted", isDeleted: true, sellCount: 99);
+        AddRating(product, AddUser(), stars: 5);
+        Db.ChangeTracker.Clear();
+
+        var result = await new GetBestSellerProductsHandler(Db, ProductMapping, NullLogger<GetBestSellerProductsHandler>.Instance)
+            .Handle(new GetBestSellerProductsQuery(), default);
+
+        var item = Assert.Single(result.Data);
+        Assert.Equal(product.Id, item.Id);
+        Assert.Equal(5, item.TotalRating);
+    }
+
+    [Fact]
+    public async Task GetProductById_IncludesRating_AndThrowsWhenSoftDeleted()
+    {
+        var category = AddCategory();
+        var product = AddProduct(category);
+        var deleted = AddProduct(category, "Deleted", isDeleted: true);
+        AddRating(product, AddUser(), stars: 3);
+        Db.ChangeTracker.Clear();
+        var handler = new GetProductByIdHandler(Db, ProductMapping, NullLogger<GetProductByIdHandler>.Instance);
+
+        var result = await handler.Handle(new GetProductByIdQuery { Id = product.Id }, default);
+
+        Assert.Equal(3, result.Data.TotalRating);
+        Assert.Equal(category.Name, result.Data.CategoryName);
+        await Assert.ThrowsAsync<ProductNotFoundException>(() =>
+            handler.Handle(new GetProductByIdQuery { Id = deleted.Id }, default));
+    }
+
+    [Fact]
+    public async Task DeleteProduct_SoftDeletes()
+    {
+        var product = AddProduct(AddCategory());
+
+        await new DeleteProductHandler(Db, Redis.Object, NullLogger<DeleteProductHandler>.Instance)
+            .Handle(new DeleteProductCommand { Id = product.Id }, default);
+
+        Assert.True((await Db.Products.AsNoTracking().SingleAsync()).IsDeleted);
+    }
+
+    [Fact]
+    public async Task UpdateProduct_WithNewImage_DeletesOldImageNotNewOne()
+    {
+        var product = AddProduct(AddCategory());
+        product.ImageUrl = "https://cdn/old";
+        await Db.SaveChangesAsync();
+        var images = new Mock<IImageService>();
+        images.Setup(i => i.UploadAsync("data:image/png;base64,AAAA"))
+            .ReturnsAsync(new UploadFileResponseModel { PublicUrl = "https://cdn/new" });
+
+        var result = await new UpdateProductHandler(
+                Db, Redis.Object, images.Object, ProductMapping, NullLogger<UpdateProductHandler>.Instance)
+            .Handle(new UpdateProductCommand
+            {
+                Id = product.Id,
+                Name = "Renamed",
+                Price = 5,
+                CategoryId = product.CategoryId,
+                ImageData = "data:image/png;base64,AAAA"
+            }, default);
+
+        Assert.Equal("https://cdn/new", result.Data.ImageUrl);
+        Assert.Equal("Renamed", result.Data.Name);
+        images.Verify(i => i.RequestDeleteAsync("https://cdn/old", It.IsAny<CancellationToken>()), Times.Once);
+        images.Verify(i => i.RequestDeleteAsync("https://cdn/new", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateProduct_CommitsOrCleansUpUploadedImage(bool saveFails)
+    {
+        var images = new Mock<IImageService>();
+        images.Setup(i => i.UploadAsync(It.IsAny<string>()))
+            .ReturnsAsync(new UploadFileResponseModel { PublicUrl = "https://cdn/new" });
+        var unitOfWork = new Mock<IProductUnitOfWork>();
+        var create = unitOfWork.Setup(u => u.ProductRepository.CreateAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()));
+        if (saveFails)
+            create.ThrowsAsync(new InvalidOperationException());
+        else
+            create.ReturnsAsync((Product p, CancellationToken _) => p);
+        var handler = new CreateProductHandler(
+            unitOfWork.Object, images.Object, Redis.Object, ProductMapping, NullLogger<CreateProductHandler>.Instance);
+        var command = new CreateProductCommand { Name = "GMK67", Price = 1, CategoryId = Guid.NewGuid(), ImageData = "data:image/png;base64,AAAA" };
+
+        if (saveFails)
+            await Assert.ThrowsAsync<ProductHandleFailedException>(() => handler.Handle(command, default));
+        else
+            Assert.Equal("https://cdn/new", (await handler.Handle(command, default)).Data.ImageUrl);
+
+        unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 0 : 1));
+        unitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 1 : 0));
+        images.Verify(i => i.RequestDeleteAsync("https://cdn/new", It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task CreateProductRating_Throws_WhenUserAlreadyRated_OrProductDeleted()
+    {
+        var category = AddCategory();
+        var product = AddProduct(category);
+        var deleted = AddProduct(category, "Deleted", isDeleted: true);
+        var user = AddUser();
+        AddRating(product, user, 5);
+        var handler = new CreateProductRatingHandler(Db);
+
+        await Assert.ThrowsAsync<ProductRatingUserRatedException>(() => handler.Handle(NewRating(product.Id), default));
+        await Assert.ThrowsAsync<ProductNotFoundException>(() => handler.Handle(NewRating(deleted.Id), default));
+
+        CreateProductRatingCommand NewRating(Guid productId) => new()
+        {
+            ProductId = productId, UserId = user.Id, Name = user.Name, Stars = 4, Comment = "nice"
+        };
+    }
+
+    [Fact]
+    public async Task GetProductRatings_ReturnsUserName()
+    {
+        var product = AddProduct(AddCategory());
+        AddRating(product, AddUser(name: "Alice"), 5);
+        Db.ChangeTracker.Clear();
+
+        var result = await new GetProductRatingsHandler(Db, new ProductRatingMapping())
+            .Handle(new GetProductRatingsQuery { ProductId = product.Id }, default);
+
+        Assert.Equal("Alice", Assert.Single(result.Data.Items).Name);
+    }
+
+    [Fact]
+    public async Task GetDashboard_ExcludesSoftDeleted()
+    {
+        var product = AddProduct(AddCategory());
+        var user = AddUser();
+        AddOrder(user, product, total: 200);
+        AddOrder(user, product, total: 999, isDeleted: true);
+
+        var result = await new GetDashboardHandler(Db, NullLogger<GetDashboardHandler>.Instance)
+            .Handle(new GetDashboardQuery(), default);
+
+        Assert.Equal(200, result.Data.TotalRevenue);
+        Assert.Equal(1, result.Data.TotalOrderCount);
+    }
+}

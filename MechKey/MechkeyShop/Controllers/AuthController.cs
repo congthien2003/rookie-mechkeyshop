@@ -1,6 +1,8 @@
-﻿using Application.Interfaces.IServices;
+﻿using Application.Auth.Commands;
+using Application.Users.Commands;
 using Domain.Common;
 using MechkeyShop.Constant;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Shared.ViewModels.Auth;
 
@@ -8,18 +10,11 @@ namespace MechkeyShop.Controllers
 {
     public class AuthController : Controller
     {
-        private readonly IJwtManager _jwtManager;
-        private readonly IAuthenticationService _authenticationService;
-        private readonly IApplicaionUserService _applicaionUserService;
+        private readonly ISender _sender;
 
-        public AuthController(
-            IJwtManager jwtManager,
-            IAuthenticationService authenticationService,
-            IApplicaionUserService applicaionUserService)
+        public AuthController(ISender sender)
         {
-            _jwtManager = jwtManager;
-            _authenticationService = authenticationService;
-            _applicaionUserService = applicaionUserService;
+            _sender = sender;
         }
 
         // GET: AuthController
@@ -39,24 +34,26 @@ namespace MechkeyShop.Controllers
 
         // Post Login
         [HttpPost]
-        public async Task<IActionResult> LoginAsync(LoginModel model, string returnUrl)
+        public async Task<IActionResult> LoginAsync(LoginModel model, string returnUrl, CancellationToken cancellationToken = default)
         {
             returnUrl = returnUrl ?? "/";
             try
             {
-                var result = await _authenticationService.Login(model);
-
-                var token = _jwtManager.GenerateToken(result.Data);
+                var result = await _sender.Send(new LoginUserCommand
+                {
+                    Email = model.Email,
+                    Password = model.Password
+                }, cancellationToken);
 
                 // Add Token into Cookies
-                Response.Cookies.Append("accessToken", token, new CookieOptions
+                Response.Cookies.Append("accessToken", result.Data.AccessToken, new CookieOptions
                 {
                     HttpOnly = true,  // Prevent JavaScript access
                     Secure = true,    // Only send over HTTPS
                     Expires = DateTime.UtcNow.AddMinutes(15) // Expiration time
                 });
 
-                Response.Cookies.Append("username", result.Data.Name.ToString(), new CookieOptions
+                Response.Cookies.Append("username", result.Data.User.Name, new CookieOptions
                 {
                     HttpOnly = true,  // Prevent JavaScript access
                     Secure = true,    // Only send over HTTPS
@@ -98,7 +95,7 @@ namespace MechkeyShop.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> RegisterAsync(RegisterModel model)
+        public async Task<IActionResult> RegisterAsync(RegisterModel model, CancellationToken cancellationToken = default)
         {
             if (!ModelState.IsValid)
             {
@@ -109,7 +106,15 @@ namespace MechkeyShop.Controllers
             }
             try
             {
-                var result = await _authenticationService.Register(model);
+                await _sender.Send(new RegisterUserCommand
+                {
+                    Name = model.Name,
+                    Email = model.Email,
+                    Password = model.Password,
+                    ConfirmPassword = model.ConfirmPassword,
+                    Phones = model.Phones,
+                    Address = model.Address
+                }, cancellationToken);
                 return View("RegisterSuccess");
             }
             catch (BaseException ex)
@@ -139,10 +144,10 @@ namespace MechkeyShop.Controllers
         }
 
         [HttpGet("confirm/{id:guid}")]
-        public async Task<IActionResult> ConfirmEmailAsync(Guid id)
+        public async Task<IActionResult> ConfirmEmailAsync(Guid id, CancellationToken cancellationToken = default)
         {
             // Change IsConfirmed user
-            await _applicaionUserService.UpdateEmailConfirmAsync(id);
+            await _sender.Send(new ConfirmUserEmailCommand { Id = id }, cancellationToken);
             // -> Redirect to login page
             return RedirectToAction("Login", "Auth");
         }

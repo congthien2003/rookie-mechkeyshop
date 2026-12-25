@@ -1,11 +1,9 @@
 using Application.Comoon;
-using Application.Events;
 using Application.Interfaces.IApiClient.Redis;
-using Application.Interfaces.IApiClient.Supabase;
+using Application.Interfaces.IServices;
 using Application.Interfaces.IUnitOfWork;
 using Domain.Entity;
 using Domain.Exceptions;
-using EventBus;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -48,23 +46,20 @@ public class CreateProductValidator
 public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result<ProductModel>>
 {
     private readonly IProductUnitOfWork _unitOfWork;
-    private readonly ISupabaseService _supabaseService;
-    private readonly IEventBus _eventBus;
+    private readonly IImageService _imageService;
     private readonly IRedisService _redisService;
     private readonly IProductMapping _productMapping;
     private readonly ILogger<CreateProductHandler> _logger;
 
     public CreateProductHandler(
         IProductUnitOfWork unitOfWork,
-        ISupabaseService supabaseService,
-        IEventBus eventBus,
+        IImageService imageService,
         IRedisService redisService,
         IProductMapping productMapping,
         ILogger<CreateProductHandler> logger)
     {
         _unitOfWork = unitOfWork;
-        _supabaseService = supabaseService;
-        _eventBus = eventBus;
+        _imageService = imageService;
         _redisService = redisService;
         _productMapping = productMapping;
         _logger = logger;
@@ -74,15 +69,7 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
     {
         CreateProductValidator.Validate(request);
 
-        var base64Parts = request.ImageData.Split(',');
-        if (base64Parts.Length != 2)
-            throw new InvalidDataException("Base64 is invalid");
-
-        byte[] imageBytes = Convert.FromBase64String(base64Parts[1]);
-        var uploadImageResponse = await _supabaseService.UploadImage(imageBytes);
-
-        if (!uploadImageResponse.IsSuccess)
-            throw new ProductImageHandleFailedException();
+        var uploadedImage = await _imageService.UploadAsync(request.ImageData);
 
         try
         {
@@ -103,15 +90,15 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
 
             ProductImage productImage = new ProductImage
             {
-                FilePath = uploadImageResponse.Data.FilePath,
-                Url = uploadImageResponse.Data.PublicUrl,
+                FilePath = uploadedImage.FilePath,
+                Url = uploadedImage.PublicUrl,
                 ProductId = entity.Id,
                 IsDeleted = false,
                 CreatedAt = DateTime.UtcNow,
                 LastUpdatedAt = DateTime.UtcNow,
             };
 
-            entity.ImageUrl = uploadImageResponse.Data.PublicUrl;
+            entity.ImageUrl = uploadedImage.PublicUrl;
 
             var newEntity = await _unitOfWork.ProductRepository.CreateAsync(entity, ct);
 
@@ -123,12 +110,7 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
         {
             _logger.LogError(ex, "Error occurred in {Method}. Model: {Model}, Message: {Message}", nameof(Handle), request, ex.Message);
 
-            await _eventBus.PublishAsync(new DeleteImageEvent
-            {
-                Id = Guid.NewGuid(),
-                CreatedAt = DateTime.UtcNow,
-                Url = uploadImageResponse.Data.PublicUrl
-            }, ct);
+            await _imageService.RequestDeleteAsync(uploadedImage.PublicUrl, ct);
 
             await _unitOfWork.RollbackAsync(ct);
 

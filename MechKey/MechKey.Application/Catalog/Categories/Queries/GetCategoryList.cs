@@ -39,7 +39,7 @@ public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Resu
 
         if (data is null)
         {
-            var query = _dbContext.Categories.AsQueryable();
+            var query = _dbContext.Categories.AsNoTracking().Where(c => !c.IsDeleted);
 
             if (!string.IsNullOrEmpty(request.SearchTerm))
             {
@@ -49,7 +49,6 @@ public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Resu
             int totalCount = await query.CountAsync(ct);
 
             var items = await query
-                .Where(c => c.IsDeleted == false)
                 .OrderBy(c => c.Name)
                 .Skip((request.Page - 1) * request.PageSize)
                 .Take(request.PageSize)

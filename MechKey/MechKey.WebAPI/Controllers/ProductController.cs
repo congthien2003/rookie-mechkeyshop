@@ -1,6 +1,6 @@
 ﻿using Application.Catalog.Products.Commands;
+using Application.Catalog.Products.Queries;
 using Asp.Versioning;
-using MechKey.Application.Catalog.Products.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Shared.ViewModels.Product;

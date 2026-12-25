@@ -30,6 +30,7 @@
 
 		<ProjectReference Include="..\..\MechKey.Application\MechKey.Application.csproj" />
 		<ProjectReference Include="..\..\Shared\Shared.csproj" />
+		<ProjectReference Include="..\Abstraction\Abstraction.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

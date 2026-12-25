@@ -1,4 +1,5 @@
-﻿using Application.Interfaces.IApiClient.Supabase;
+﻿using Application.Images.Commands;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
 namespace WebAPI.Controllers
@@ -7,29 +8,25 @@ namespace WebAPI.Controllers
     [ApiController]
     public class SupabaseController : ControllerBase
     {
-        private readonly ISupabaseService _supabaseService;
+        private readonly ISender _sender;
 
-        public SupabaseController(ISupabaseService supabaseService)
+        public SupabaseController(ISender sender)
         {
-            _supabaseService = supabaseService;
+            _sender = sender;
         }
 
         [HttpPost]
         public async Task<IActionResult> CreateImage([FromBody] UploadFileModel model, CancellationToken cancellationToken = default)
         {
-            var img = model.Base64String.Split("data:image/png;base64,");
-            byte[] imageBytes = Convert.FromBase64String(img[1]);
-
-            var result = await _supabaseService.UploadImage(imageBytes);
-
+            var result = await _sender.Send(new UploadImageCommand { Base64String = model.Base64String }, cancellationToken);
             return Ok(result);
         }
 
         [HttpPost("delete-image")]
         public async Task<IActionResult> DeleteImage(string url, CancellationToken cancellationToken = default)
         {
-            var result = await _supabaseService.DeleteImage(url);
-            return Ok(result);
+            var result = await _sender.Send(new DeleteImageCommand { Url = url }, cancellationToken);
+            return Ok(result.IsSuccess);
         }
 
         public class UploadFileModel

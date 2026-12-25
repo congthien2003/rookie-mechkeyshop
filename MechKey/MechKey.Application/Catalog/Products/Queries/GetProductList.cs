@@ -1,13 +1,14 @@
 using Application.Comoon;
 using Application.Interfaces;
 using Application.Interfaces.IApiClient.Redis;
+using Domain.Entity;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Shared.Common;
 using Shared.Mapping.Interfaces;
 using Shared.ViewModels.Product;
 
-namespace MechKey.Application.Catalog.Products.Queries;
+namespace Application.Catalog.Products.Queries;
 
 public class GetProductListQuery : IRequest<Result<PagedResult<ProductModel>>>
 {
@@ -44,7 +45,11 @@ public class GetProductListHandler : IRequestHandler<GetProductListQuery, Result
             return Result<PagedResult<ProductModel>>.Success("Get list product from cache", data);
         }
 
-        var query = _dbContext.Products.AsNoTracking().AsQueryable();
+        IQueryable<Product> query = _dbContext.Products
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted)
+            .Include(p => p.Category)
+            .Include(p => p.ProductRatings);
 
         if (!string.IsNullOrEmpty(request.CategoryId))
         {

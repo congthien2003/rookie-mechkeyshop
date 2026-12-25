@@ -4,8 +4,6 @@ using Domain.Entity;
 using Domain.Exceptions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
-using Shared.ViewModels.Product;
 
 namespace Application.Catalog.Products.Commands;
 
@@ -45,14 +43,10 @@ public class CreateProductRatingValidator
 public class CreateProductRatingHandler : IRequestHandler<CreateProductRatingCommand, Result>
 {
     private readonly IApplicationDbContext _dbContext;
-    private readonly ILogger<CreateProductRatingHandler> _logger;
 
-    public CreateProductRatingHandler(
-        IApplicationDbContext dbContext,
-        ILogger<CreateProductRatingHandler> logger)
+    public CreateProductRatingHandler(IApplicationDbContext dbContext)
     {
         _dbContext = dbContext;
-        _logger = logger;
     }
 
     public async Task<Result> Handle(CreateProductRatingCommand request, CancellationToken ct)
@@ -61,7 +55,7 @@ public class CreateProductRatingHandler : IRequestHandler<CreateProductRatingCom
 
         var product = await _dbContext.Products
             .Include(p => p.ProductRatings)
-            .FirstOrDefaultAsync(p => p.Id == request.ProductId, ct);
+            .FirstOrDefaultAsync(p => p.Id == request.ProductId && !p.IsDeleted, ct);
 
         if (product is null)
             throw new ProductNotFoundException();

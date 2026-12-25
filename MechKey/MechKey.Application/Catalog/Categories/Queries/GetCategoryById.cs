@@ -32,7 +32,7 @@ public class GetCategoryByIdHandler : IRequestHandler<GetCategoryByIdQuery, Resu
 
     public async Task<Result<CategoryModel>> Handle(GetCategoryByIdQuery request, CancellationToken ct)
     {
-        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id, ct);
+        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id && !c.IsDeleted, ct);
         if (entity == null)
         {
             _logger.LogWarning("Category not found in {Method}. CategoryId: {CategoryId}", nameof(Handle), request.Id);

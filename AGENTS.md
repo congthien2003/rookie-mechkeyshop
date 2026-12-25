@@ -52,18 +52,23 @@ dotnet test MechKey\MechKey.sln
 - Environment variables
 - `appsettings.Development.json` (checked in)
 
-### Active Refactoring: Catalog → MediatR CQRS
+### CQRS with MediatR
 
-See `rule-cqrs-refactor.md` for full spec. Key rules that differ from defaults:
+All `WebAPI` endpoints and the `MechkeyShop` portal (controllers and view components) call commands/queries through `ISender`. See `rule-cqrs-refactor.md` for full spec.
+
+- **Slices** in `MechKey.Application/`: `Catalog/`, `Orders/`, `Users/`, `Auth/`, `Images/`, each with `Commands/` and/or `Queries/`.
+- **Services hold only logic shared by handlers**: `IImageService` (upload/queue delete), `IProductSalesTracker`, `IJwtManager`. A use case belongs in a handler, not a service.
+
+Key rules that differ from defaults:
 
 - **Static validators**, not FluentValidation. Pattern: `XxxValidator.Validate(command)` throws on failure.
-- **No repository layer** in handlers. Inject `ApplicationDbContext` directly. Use `_dbContext.Xxx.AsQueryable()` instead of `_repository.GetAllAsync()`.
+- **No repository layer** in handlers. Inject `IApplicationDbContext`. The repositories used to filter and load data for you, so handlers must do it: filter `!x.IsDeleted`, delete by setting `IsDeleted = true` (never `Remove`), and `Include` what the mapping reads (e.g. `ProductRatings` for `TotalRating`).
 - **One file per use case** contains request class + validator class + handler class. File name matches the command/query name (e.g. `CreateCategory.cs`).
 - **Controller injects `ISender`** only (from MediatR). One-liner endpoints: `await _sender.Send(new CreateCategoryCommand { ... }, ct)`.
-- **Do NOT delete old service code**. New MediatR handlers live alongside existing service classes during transition.
+- **Do NOT delete old service code**. The legacy use-case services (`CategoryService`, `ProductService`, `ProductRatingService`, `OrderService`, `ApplicationUserService`, `AuthenticationService`, `DashboardService`) have no callers left; do not use them in new code.
 - Command naming: `{Action}{Entity}Command`. Query naming: `Get{Entity}{Filter}Query`. Validator: `{Action}{Entity}Validator`. Handler: `{Action}{Entity}Handler` / `Get{Entity}{Filter}Handler`.
-- **Result pattern**: All command/query return `Result<T>` or `Result<PagedResult<T>>`.
-- Product commands need extra dependencies: `IProductUnitOfWork`, `ISupabaseService`, `IEventBus`, `IRedisService`.
+- **Result pattern**: All command/query return `Result`, `Result<T>` or `Result<PagedResult<T>>`. A few endpoints (`orders/{id}`, `PUT/DELETE orders`, `supabase/delete-image`) unwrap it to keep their existing response shape.
+- Handlers that need a transaction use `IProductUnitOfWork` / `IOrderUnitOfWork`. Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
 
 ### DI Registration Order
 
