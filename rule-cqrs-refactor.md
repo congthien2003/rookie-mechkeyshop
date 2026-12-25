@@ -94,11 +94,14 @@ public class CreateCategoryHandler : IRequestHandler<CreateCategoryCommand, Resu
 // File: Catalog/Queries/GetCategoryList.cs
 namespace Application.Catalog.Queries;
 
-public class GetCategoryListQuery : IRequest<Result<PagedResult<CategoryModel>>>
+// PaginationRequest (Shared/Common) có sẵn PageNumber, PageSize, Asc, Search
+public class GetCategoryListQuery : PaginationRequest, IRequest<Result<PagedResult<CategoryModel>>>;
+
+// Cần thêm filter thì khai báo thêm trong class kế thừa
+public class GetProductListQuery : PaginationRequest, IRequest<Result<PagedResult<ProductModel>>>
 {
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = 10;
-    public string SearchTerm { get; init; } = "";
+    public string CategoryId { get; init; } = "";
+    public string SortCol { get; init; } = "";
 }
 
 public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Result<PagedResult<CategoryModel>>>
@@ -121,41 +124,11 @@ public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Resu
 }
 ```
 
-## 5. Xử lý đặc biệt cho Product (transaction + EventBus + upload ảnh)
+## 5. Ảnh sản phẩm và transaction
 
-- **CreateProduct**: Handler inject `IProductUnitOfWork` (transaction), `ISupabaseService` (upload ảnh), `IEventBus` (publish rollback event), `IRedisService` (clear cache)
-- **UpdateProduct**: Tương tự, upload ảnh conditionally + publish `DeleteImageEvent`
-- Copy logic y hệt từ `ProductService`, bao gồm try-catch rollback + publish event
-
-```csharp
-public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result<ProductModel>>
-{
-    private readonly ApplicationDbContext _dbContext;
-    private readonly IProductUnitOfWork _unitOfWork;
-    private readonly ISupabaseService _supabaseService;
-    private readonly IEventBus _eventBus;
-    private readonly IRedisService _redisService;
-
-    public CreateProductHandler(
-        ApplicationDbContext dbContext,
-        IProductUnitOfWork unitOfWork,
-        ISupabaseService supabaseService,
-        IEventBus eventBus,
-        IRedisService redisService)
-    {
-        _dbContext = dbContext;
-        _unitOfWork = unitOfWork;
-        _supabaseService = supabaseService;
-        _eventBus = eventBus;
-        _redisService = redisService;
-    }
-
-    public async Task<Result<ProductModel>> Handle(CreateProductCommand request, CancellationToken ct)
-    {
-        // Copy toàn bộ logic từ ProductService.AddAsync
-    }
-}
-```
+- **CreateProduct**: `IImageService.UploadAsync` → `Products.Add` + `SaveChangesAsync`. Lưu lỗi thì gọi `IImageService.RequestDeleteAsync` để xóa ảnh vừa upload
+- **UpdateProduct**: upload ảnh mới nếu có, lưu xong mới gọi `RequestDeleteAsync` cho ảnh cũ
+- Một lần `SaveChangesAsync` đã là atomic, không cần transaction. Chỉ dùng `IUnitOfWork` khi handler cần transaction tường minh, ví dụ `CreateOrder` publish event trước khi commit
 
 ## 6. Danh sách Command/Query cần tạo
 
@@ -166,8 +139,8 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
 | 3 | `DeleteCategory.cs` | Command | `CategoryService.DeleteAsync` | DbContext, IRedisService |
 | 4 | `GetCategoryList.cs` | Query | `CategoryService.GetAllAsync` | DbContext, IRedisService |
 | 5 | `GetCategoryById.cs` | Query | `CategoryService.GetByIdAsync` | DbContext |
-| 6 | `CreateProduct.cs` | Command | `ProductService.AddAsync` | DbContext, IProductUnitOfWork, ISupabaseService, IEventBus, IRedisService |
-| 7 | `UpdateProduct.cs` | Command | `ProductService.UpdateAsync` | DbContext, IRedisService, ISupabaseService, IEventBus |
+| 6 | `CreateProduct.cs` | Command | `ProductService.AddAsync` | DbContext, IImageService, IRedisService |
+| 7 | `UpdateProduct.cs` | Command | `ProductService.UpdateAsync` | DbContext, IImageService, IRedisService |
 | 8 | `DeleteProduct.cs` | Command | `ProductService.DeleteAsync` | DbContext, IRedisService |
 | 9 | `GetProductList.cs` | Query | `ProductService.GetAllAsync` | DbContext, IRedisService |
 | 10 | `GetProductById.cs` | Query | `ProductService.GetByIdAsync` | DbContext |
@@ -176,13 +149,11 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
 | 13 | `GetProductRatings.cs` | Query | `ProductRatingService.GetAllByIdProductAsync` | DbContext |
 | 14 | `GetDashboard.cs` | Query | `DashboardService.GetDashboardDataAsync` | DbContext |
 
-## 7. Không đụng vào code cũ
+## 7. Service chỉ chứa logic dùng chung
 
-- Giữ nguyên tất cả service interfaces + implementations
-- Giữ nguyên các validator static cũ (`CategoryValidator`, `ProductValidator`)
+- Các service theo use case và validator cũ (`CategoryService`, `ProductService`, `CategoryValidator`...) đã được xóa sau khi port xong
+- Service chỉ giữ logic nhiều handler cùng dùng: `IImageService`, `IProductSalesTracker`, `IJwtManager`
 - Giữ nguyên mapping classes (`CategoryMapping`, `ProductMapping`, `ProductRatingMapping`)
-- Chỉ tạo mới command/query files, copy logic từ service cũ vào handler
-- Sau khi test ổn định, optionally xóa service cũ (không bắt buộc trong phase này)
 
 ## 8. Refactor Controller
 
@@ -207,7 +178,7 @@ public class CategoryController : ControllerBase
     {
         return await _sender.Send(new GetCategoryListQuery
         {
-            Page = page, PageSize = pageSize, SearchTerm = searchTerm
+            PageNumber = page, PageSize = pageSize, Search = searchTerm
         }, ct);
     }
 
@@ -294,8 +265,8 @@ Không cần thêm package vào `WebAPI.csproj` vì WebAPI đã reference Applic
 ## 11. Tổng kết các nguyên tắc
 
 1. **Slice feature**: Mỗi file = 1 use case hoàn chỉnh (request + validator + handler)
-2. **Không xóa code cũ**: Service, validator, mapping giữ nguyên
-3. **DbContext trực tiếp**: Handler dùng `ApplicationDbContext` thay vì repository
+2. **Service chỉ chứa logic dùng chung**: Use case nằm trong handler, không viết trong service
+3. **DbContext trực tiếp**: Handler dùng `IApplicationDbContext`, project không còn lớp repository
 4. **Static validator**: Giữ pattern validator static class, không dùng FluentValidation
 5. **Result pattern**: Giữ nguyên `Result<T>` làm response type cho command/query
 6. **Copy logic chính xác**: Handler copy logic từ service, bao gồm caching, transaction, event publishing

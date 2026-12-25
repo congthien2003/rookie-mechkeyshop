@@ -1,20 +1,20 @@
-﻿using Application.Interfaces.IServices;
+﻿using Application.Catalog.Categories.Queries;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using Shared.Common;
 using Shared.ViewModels.Category;
 
 public class CategoryDropdownViewComponent : ViewComponent
 {
-    private readonly ICategoryService _categoryService;
+    private readonly ISender _sender;
 
-    public CategoryDropdownViewComponent(ICategoryService categoryService)
+    public CategoryDropdownViewComponent(ISender sender)
     {
-        _categoryService = categoryService;
+        _sender = sender;
     }
 
     public async Task<IViewComponentResult> InvokeAsync()
     {
-        var categoriesResult = await _categoryService.GetAllAsync(new PaginationReqModel { Page = 1, PageSize = 10, SearchTerm = "" });
+        var categoriesResult = await _sender.Send(new GetCategoryListQuery(), HttpContext.RequestAborted);
         if (!categoriesResult.IsSuccess)
         {
             return View(new List<CategoryModel>()); // fallback

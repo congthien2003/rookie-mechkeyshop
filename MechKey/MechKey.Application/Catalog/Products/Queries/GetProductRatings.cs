@@ -6,13 +6,17 @@ using Shared.Common;
 using Shared.Mapping.Interfaces;
 using Shared.ViewModels.Product;
 
-namespace MechKey.Application.Catalog.Products.Queries;
+namespace Application.Catalog.Products.Queries;
 
-public class GetProductRatingsQuery : IRequest<Result<PagedResult<ProductRatingModel>>>
+public class GetProductRatingsQuery : PaginationRequest, IRequest<Result<PagedResult<ProductRatingModel>>>
 {
+    public GetProductRatingsQuery()
+    {
+        PageSize = 4;
+        Asc = false;
+    }
+
     public Guid ProductId { get; init; }
-    public int PageSize { get; init; } = 4;
-    public bool AscOrder { get; init; } = false;
 }
 
 public class GetProductRatingsHandler : IRequestHandler<GetProductRatingsQuery, Result<PagedResult<ProductRatingModel>>>
@@ -31,10 +35,15 @@ public class GetProductRatingsHandler : IRequestHandler<GetProductRatingsQuery, 
     public async Task<Result<PagedResult<ProductRatingModel>>> Handle(GetProductRatingsQuery request, CancellationToken ct)
     {
         var query = _dbContext.ProductRatings
-            .Where(pr => pr.ProductId == request.ProductId)
-            .AsQueryable();
+            .AsNoTracking()
+            .Where(pr => pr.ProductId == request.ProductId);
 
-        if (request.AscOrder)
+        if (!string.IsNullOrEmpty(request.Search))
+        {
+            query = query.Where(pr => pr.Comment.Contains(request.Search));
+        }
+
+        if (request.Asc)
         {
             query = query.OrderBy(pr => pr.RatedAt);
         }
@@ -43,24 +52,14 @@ public class GetProductRatingsHandler : IRequestHandler<GetProductRatingsQuery, 
             query = query.OrderByDescending(pr => pr.Id);
         }
 
-        var data = await query
-            .Take(request.PageSize)
+        var totalItems = await query.CountAsync(ct);
+        var ratings = await query
+            .Paginate(request)
             .Include(pr => pr.User)
-            .Select(pr => _productRatingMapping.ToProductRatingModel(pr))
             .ToListAsync(ct);
 
-        var totalItems = await _dbContext.ProductRatings
-            .Where(pr => pr.ProductId == request.ProductId)
-            .CountAsync(ct);
-
-        var result = new PagedResult<ProductRatingModel>
-        {
-            Page = 1,
-            PageSize = request.PageSize,
-            TotalItems = totalItems,
-            Items = data,
-            TotalPages = (int)Math.Ceiling(totalItems / (double)request.PageSize)
-        };
+        var result = PagedResult<ProductRatingModel>.Create(
+            _productRatingMapping.ToListProductRatingModel(ratings), totalItems, request);
 
         return Result<PagedResult<ProductRatingModel>>.Success("Get rating success", result);
     }

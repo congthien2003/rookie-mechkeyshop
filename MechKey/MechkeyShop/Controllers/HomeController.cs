@@ -1,37 +1,26 @@
-using Application.Interfaces.IServices;
+using Application.Catalog.Categories.Queries;
+using Application.Catalog.Products.Queries;
 using MechkeyShop.Models;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using Shared.Common;
 using System.Diagnostics;
 
 namespace MechkeyShop.Controllers
 {
     public class HomeController : Controller
     {
-        private readonly ILogger<HomeController> _logger;
-        private readonly IProductService productService;
-        private readonly ICategoryService categoryService;
+        private readonly ISender _sender;
 
-        public HomeController(ILogger<HomeController> logger,
-            IProductService productService,
-            ICategoryService categoryService)
+        public HomeController(ISender sender)
         {
-            _logger = logger;
-            this.productService = productService;
-            this.categoryService = categoryService;
+            _sender = sender;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(CancellationToken cancellationToken = default)
         {
-            PaginationReqModel model = new PaginationReqModel()
-            {
-                Page = 1,
-                PageSize = 10,
-                SearchTerm = string.Empty
-            };
-            var resultListProduct = await productService.GetAllAsync(model);
-            var resultListCategory = await categoryService.GetAllAsync(model);
-            var resultListBestSeller = await productService.GetBestSellerAsync();
+            var resultListProduct = await _sender.Send(new GetProductListQuery(), cancellationToken);
+            var resultListCategory = await _sender.Send(new GetCategoryListQuery(), cancellationToken);
+            var resultListBestSeller = await _sender.Send(new GetBestSellerProductsQuery(), cancellationToken);
             if (resultListProduct.IsSuccess)
             {
                 ViewBag.listCategory = resultListCategory.Data.Items;

@@ -1,9 +1,11 @@
 ﻿using Application.Interfaces.IApiClient.Redis;
 using Application.Interfaces.IApiClient.Smtp;
-using Application.Interfaces.IServices;
+using Application.Orders.Commands;
+using Application.Orders.Queries;
 using Asp.Versioning;
 using Constracts.Events;
 using EventBus;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shared.ViewModels.Order;
@@ -16,14 +18,14 @@ namespace WebAPI.Controllers
     [ApiController]
     public class TestController : ControllerBase
     {
-        private readonly IOrderService orderService;
+        private readonly ISender sender;
         private readonly IEmailService emailService;
         private readonly IRedisService redisService;
         private readonly IEventBus eventBus;
 
-        public TestController(IOrderService orderService, IEmailService emailService, IRedisService redisService, IEventBus eventBus)
+        public TestController(ISender sender, IEmailService emailService, IRedisService redisService, IEventBus eventBus)
         {
-            this.orderService = orderService;
+            this.sender = sender;
             this.emailService = emailService;
             this.redisService = redisService;
             this.eventBus = eventBus;
@@ -45,14 +47,28 @@ namespace WebAPI.Controllers
 
             model.UserId = Guid.Parse(id);
 
-            await orderService.CreateOrder(model, cancellationToken);
+            await sender.Send(new CreateOrderCommand
+            {
+                UserId = model.UserId,
+                OrderDate = model.OrderDate,
+                TotalAmount = model.TotalAmount,
+                Address = model.Address,
+                Phone = model.Phone,
+                OrderItems = model.OrderItems.ToList()
+            }, cancellationToken);
             return Ok(model);
         }
 
         [HttpPost("updateOrder")]
         public async Task<IActionResult> UpdateOrder(UpdateInfoOrderModel model, CancellationToken cancellationToken = default)
         {
-            await orderService.UpdateOrder(model, cancellationToken);
+            await sender.Send(new UpdateOrderCommand
+            {
+                Id = model.Id,
+                Status = model.Status,
+                Address = model.Address,
+                Phone = model.Phone
+            }, cancellationToken);
             return Ok(model);
         }
 
@@ -60,8 +76,8 @@ namespace WebAPI.Controllers
         [HttpGet("getOrder")]
         public async Task<IActionResult> GetOrder(Guid id, CancellationToken cancellationToken = default)
         {
-            var order = await orderService.GetOrdersById(id, cancellationToken);
-            return Ok(order);
+            var result = await sender.Send(new GetOrderByIdQuery { Id = id }, cancellationToken);
+            return Ok(result.Data);
         }
 
         [HttpPost("email")]

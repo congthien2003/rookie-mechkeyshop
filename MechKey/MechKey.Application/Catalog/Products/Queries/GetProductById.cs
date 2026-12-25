@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 using Shared.Mapping.Interfaces;
 using Shared.ViewModels.Product;
 
-namespace MechKey.Application.Catalog.Products.Queries;
+namespace Application.Catalog.Products.Queries;
 
 public class GetProductByIdQuery : IRequest<Result<ProductModel>>
 {
@@ -33,8 +33,10 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Result
     public async Task<Result<ProductModel>> Handle(GetProductByIdQuery request, CancellationToken ct)
     {
         var entity = await _dbContext.Products
+            .AsNoTracking()
             .Include(p => p.Category)
-            .FirstOrDefaultAsync(p => p.Id == request.Id, ct);
+            .Include(p => p.ProductRatings)
+            .FirstOrDefaultAsync(p => p.Id == request.Id && !p.IsDeleted, ct);
 
         if (entity == null)
         {

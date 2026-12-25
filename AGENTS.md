@@ -52,18 +52,23 @@ dotnet test MechKey\MechKey.sln
 - Environment variables
 - `appsettings.Development.json` (checked in)
 
-### Active Refactoring: Catalog → MediatR CQRS
+### CQRS with MediatR
 
-See `rule-cqrs-refactor.md` for full spec. Key rules that differ from defaults:
+All `WebAPI` endpoints and the `MechkeyShop` portal (controllers and view components) call commands/queries through `ISender`. See `rule-cqrs-refactor.md` for full spec.
+
+- **Slices** in `MechKey.Application/`: `Catalog/`, `Orders/`, `Users/`, `Auth/`, `Images/`, each with `Commands/` and/or `Queries/`.
+- **Services hold only logic shared by handlers**: `IImageService` (upload/queue delete), `IProductSalesTracker`, `IJwtManager`. A use case belongs in a handler, not a service.
+
+Key rules that differ from defaults:
 
 - **Static validators**, not FluentValidation. Pattern: `XxxValidator.Validate(command)` throws on failure.
-- **No repository layer** in handlers. Inject `ApplicationDbContext` directly. Use `_dbContext.Xxx.AsQueryable()` instead of `_repository.GetAllAsync()`.
+- **No repository layer**. Handlers and shared services inject `IApplicationDbContext`. Nothing filters or loads data for you, so always: filter `!x.IsDeleted`, delete by setting `IsDeleted = true` (never `Remove`), and `Include` what the mapping reads (e.g. `ProductRatings` for `TotalRating`).
 - **One file per use case** contains request class + validator class + handler class. File name matches the command/query name (e.g. `CreateCategory.cs`).
 - **Controller injects `ISender`** only (from MediatR). One-liner endpoints: `await _sender.Send(new CreateCategoryCommand { ... }, ct)`.
-- **Do NOT delete old service code**. New MediatR handlers live alongside existing service classes during transition.
 - Command naming: `{Action}{Entity}Command`. Query naming: `Get{Entity}{Filter}Query`. Validator: `{Action}{Entity}Validator`. Handler: `{Action}{Entity}Handler` / `Get{Entity}{Filter}Handler`.
-- **Result pattern**: All command/query return `Result<T>` or `Result<PagedResult<T>>`.
-- Product commands need extra dependencies: `IProductUnitOfWork`, `ISupabaseService`, `IEventBus`, `IRedisService`.
+- **Result pattern**: All command/query return `Result`, `Result<T>` or `Result<PagedResult<T>>`. A few endpoints (`orders/{id}`, `PUT/DELETE orders`, `supabase/delete-image`) unwrap it to keep their existing response shape.
+- **Paged lists**: the query inherits `PaginationRequest` (`PageNumber`, `PageSize`, `Asc`, `Search`) from `Shared/Common` and adds only its own filters. Order the query, then use `.Paginate(request)` and `PagedResult<T>.Create(...)`. Include every input in the cache key. HTTP parameter names stay `page` / `searchTerm`; controllers map them.
+- One `SaveChangesAsync` is already atomic. Use `IUnitOfWork` only when a handler needs an explicit transaction (e.g. `CreateOrder` publishes an event before committing). Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
 
 ### DI Registration Order
 
@@ -76,9 +81,9 @@ See `rule-cqrs-refactor.md` for full spec. Key rules that differ from defaults:
 
 ### Testing
 
-- Framework: **xUnit** + **Moq** + **MockQueryable.Moq** (for mocking EF Core `DbSet`)
-- Test projects under `MechKey/test/`: `Application.Tests`, `Domain.Test`, `Repository.Test`, `Abstraction`
-- Run single test: `dotnet test MechKey\MechKey.sln --filter "FullyQualifiedName~CategoryServiceTest"`
+- Framework: **xUnit** + **Moq** + EF Core InMemory (`test/Abstraction`); handler tests extend `HandlerTestBase`
+- Test projects under `MechKey/test/`: `Application.Tests`, `Domain.Test`, `Abstraction`
+- Run single test: `dotnet test MechKey\MechKey.sln --filter "FullyQualifiedName~CatalogHandlerTest"`
 - No CI workflows configured (`.github/workflows/` is empty).
 
 ## Client (`client/`)

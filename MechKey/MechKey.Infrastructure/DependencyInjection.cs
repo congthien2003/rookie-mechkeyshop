@@ -1,13 +1,9 @@
 ﻿using Application.Interfaces;
 using Application.Interfaces.IApiClient.Redis;
 using Application.Interfaces.IApiClient.Supabase;
-using Application.Interfaces.IUnitOfWork;
-using Domain.Entity;
-using Domain.IRepositories;
 using Infrastructure.ApiClient.Redis;
 using Infrastructure.ApiClient.SupabaseCloud;
-using Infrastructure.Repositories;
-using Infrastructure.UnitOfWork;
+using Infrastructure.Data;
 using MechkeyShop.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -24,19 +20,12 @@ namespace Infrastructure
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlServer(connectionString));
 
-            services.AddScoped<IApplicationUserRepository<ApplicationUser>, ApplicationUserRepository>();
-            services.AddScoped<IProductRepository<Product>, ProductRepository>();
-            services.AddScoped<ICategoryRepository<Category>, CategoryRepository>();
-            services.AddScoped<IProductRatingRepository<ProductRating>, ProductRatingRepository>();
-            services.AddScoped<IOrderRepository, OrderRepository>();
-            services.AddScoped<IOrderItemsRepository, OrderItemsRepository>();
-            services.AddScoped<IOrderUnitOfWork, OrderUnitOfWork>();
-            services.AddScoped<IProductUnitOfWork, ProductUnitOfWork>();
             services.AddScoped<ISupabaseService, SupabaseService>();
 
             services.AddScoped<IRedisService, RedisService>();
 
             services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
+            services.AddScoped<IUnitOfWork, UnitOfWork>();
 
             return services;
         }

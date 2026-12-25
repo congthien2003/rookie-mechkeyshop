@@ -1,6 +1,7 @@
+using Application.Auth.Commands;
 using Application.Comoon;
-using Application.Interfaces.IServices;
 using Asp.Versioning;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Shared.ViewModels.Auth;
 namespace WebAPI.Controllers
@@ -11,17 +12,11 @@ namespace WebAPI.Controllers
 
     public class AuthenticationController : ControllerBase
     {
-        private readonly ILogger<AuthenticationController> _logger;
-        private readonly IJwtManager _jwtManager;
-        private readonly IAuthenticationService _authenticationService;
-        public AuthenticationController(IJwtManager jwtManager,
-            ILogger<AuthenticationController> logger,
-            IAuthenticationService authenticationService
-            )
+        private readonly ISender _sender;
+
+        public AuthenticationController(ISender sender)
         {
-            _jwtManager = jwtManager;
-            _logger = logger;
-            _authenticationService = authenticationService;
+            _sender = sender;
         }
 
         [HttpPost("register")]
@@ -31,7 +26,15 @@ namespace WebAPI.Controllers
             {
                 return Result.Failure("Model is null");
             }
-            return await _authenticationService.Register(model, cancellationToken);
+            return await _sender.Send(new RegisterUserCommand
+            {
+                Name = model.Name,
+                Email = model.Email,
+                Password = model.Password,
+                ConfirmPassword = model.ConfirmPassword,
+                Phones = model.Phones,
+                Address = model.Address
+            }, cancellationToken);
         }
 
         [HttpPost("login")]
@@ -41,34 +44,30 @@ namespace WebAPI.Controllers
             {
                 throw new InvalidDataException("Missing login data");
             }
-            var result = await _authenticationService.Login(model, cancellationToken);
-
-            try
+            var result = await _sender.Send(new LoginUserCommand
             {
-                var token = _jwtManager.GenerateToken(result.Data);
+                Email = model.Email,
+                Password = model.Password
+            }, cancellationToken);
 
-                // Add Token into Cookies
-                Response.Cookies.Append("accessToken", token, new CookieOptions
-                {
-                    HttpOnly = true,  // Prevent JavaScript access
-                    Secure = true,    // Only send over HTTPS
-                    Expires = DateTime.UtcNow.AddMinutes(15) // Expiration time
-                });
-                return Ok(Result<ApplicationUserModel>.Success("Login Success", new ApplicationUserModel()
-                {
-                    Id = result.Data.Id,
-                    Email = result.Data.Email,
-                    Name = result.Data.Name,
-                    Phones = result.Data.Phones,
-                    Address = result.Data.Address,
-                    RoleId = result.Data.RoleId,
-                }));
-            }
-            catch (Exception ex)
+            // Add Token into Cookies
+            Response.Cookies.Append("accessToken", result.Data.AccessToken, new CookieOptions
             {
-                _logger.LogError(ex.Message);
-                return BadRequest(Result.Failure("Login Failed"));
-            }
+                HttpOnly = true,  // Prevent JavaScript access
+                Secure = true,    // Only send over HTTPS
+                Expires = DateTime.UtcNow.AddMinutes(15) // Expiration time
+            });
+
+            var user = result.Data.User;
+            return Ok(Result<ApplicationUserModel>.Success("Login Success", new ApplicationUserModel()
+            {
+                Id = user.Id,
+                Email = user.Email,
+                Name = user.Name,
+                Phones = user.Phones,
+                Address = user.Address,
+                RoleId = user.RoleId,
+            }));
         }
 
         [HttpPost("logout")]

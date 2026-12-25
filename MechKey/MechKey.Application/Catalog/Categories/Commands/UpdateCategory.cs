@@ -55,7 +55,7 @@ public class UpdateCategoryHandler : IRequestHandler<UpdateCategoryCommand, Resu
     {
         UpdateCategoryValidator.Validate(request);
 
-        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id, ct);
+        var entity = await _dbContext.Categories.FirstOrDefaultAsync(c => c.Id == request.Id && !c.IsDeleted, ct);
         if (entity == null)
         {
             _logger.LogWarning("Category not found in {Method}. CategoryId: {CategoryId}", nameof(Handle), request.Id);

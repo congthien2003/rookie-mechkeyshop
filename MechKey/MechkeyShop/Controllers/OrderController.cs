@@ -1,36 +1,40 @@
-﻿using Application.Interfaces.IServices;
+﻿using Application.Orders.Commands;
+using Application.Orders.Queries;
 using Domain.Common;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Shared.Common;
 using Shared.ViewModels.Order;
 
 namespace MechkeyShop.Controllers
 {
     public class OrderController : Controller
     {
-        private readonly IOrderService orderService;
+        private readonly ISender _sender;
 
-        public OrderController(IOrderService orderService)
+        public OrderController(ISender sender)
         {
-            this.orderService = orderService;
+            _sender = sender;
         }
 
         [HttpPost("/api/Order/createOrder")]
         [Authorize(Roles = "2")]
-        public async Task<IActionResult> CreateOrder([FromBody] CreateOrderModel model)
+        public async Task<IActionResult> CreateOrder([FromBody] CreateOrderModel model, CancellationToken cancellationToken = default)
         {
             try
             {
-
-
                 var user = HttpContext.User;
                 var id = user.FindFirst("Id")?.Value;
 
-                model.UserId = Guid.Parse(id);
-                model.OrderDate = DateTime.UtcNow;
-
-                var result = await orderService.CreateOrder(model);
+                var result = await _sender.Send(new CreateOrderCommand
+                {
+                    UserId = Guid.Parse(id),
+                    OrderDate = DateTime.UtcNow,
+                    TotalAmount = model.TotalAmount,
+                    Address = model.Address,
+                    Phone = model.Phone,
+                    OrderItems = model.OrderItems.ToList()
+                }, cancellationToken);
                 return Ok(result);
             }
             catch (BaseException ex)
@@ -42,28 +46,26 @@ namespace MechkeyShop.Controllers
 
         [HttpGet("/Order/Detail/{id:Guid}")]
         [Authorize(Roles = "2")]
-        public async Task<IActionResult> Detail(Guid id)
+        public async Task<IActionResult> Detail(Guid id, CancellationToken cancellationToken = default)
         {
-            var order = await orderService.GetOrdersById(id);
+            var result = await _sender.Send(new GetOrderByIdQuery { Id = id }, cancellationToken);
 
-            return View(order);
+            return View(result.Data);
         }
 
         [HttpGet]
         [Authorize(Roles = "2")]
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(CancellationToken cancellationToken = default)
         {
             var user = HttpContext.User;
             var userId = user.FindFirst("Id")?.Value;
 
-            PaginationReqModel pagiModel = new PaginationReqModel()
+            var result = await _sender.Send(new GetOrderListByUserQuery
             {
-                Page = 1,
-                PageSize = 10,
-                SearchTerm = ""
-            };
-
-            var result = await orderService.GetAllOrdersByIdUser(Guid.Parse(userId), pagiModel, "createdAt", false);
+                UserId = Guid.Parse(userId),
+                SortCol = "createdAt",
+                Asc = false
+            }, cancellationToken);
 
             return View(result.Data);
         }

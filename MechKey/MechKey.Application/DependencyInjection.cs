@@ -19,16 +19,10 @@ namespace Application
             service.AddScoped<IOrderMapping, OrderMapping>();
             service.AddScoped<ICategoryMapping, CategoryMapping>();
 
-            // Register application services
-            service.AddScoped<IApplicaionUserService, ApplicationUserService>();
-            service.AddScoped<IAuthenticationService, AuthenticationService>();
-            service.AddScoped<IProductService, ProductService>();
-            service.AddScoped<IProductSalesTracker, ProductSalesTracker>();
-            service.AddScoped<IProductRatingService, ProductRatingService>();
-            service.AddScoped<ICategoryService, CategoryService>();
+            // Shared services used by command/query handlers
             service.AddScoped<IJwtManager, JwtManager>();
-            service.AddScoped<IOrderService, OrderService>();
-            service.AddScoped<IDashboardService, DashboardService>();
+            service.AddScoped<IImageService, ImageService>();
+            service.AddScoped<IProductSalesTracker, ProductSalesTracker>();
 
             // Register MediatR from this assembly
             service.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));

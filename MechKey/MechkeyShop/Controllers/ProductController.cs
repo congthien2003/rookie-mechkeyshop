@@ -1,43 +1,38 @@
-﻿using Application.Interfaces.IServices;
+﻿using Application.Catalog.Categories.Queries;
+using Application.Catalog.Products.Commands;
+using Application.Catalog.Products.Queries;
+using Application.Users.Queries;
 using Domain.Common;
 using MechkeyShop.Constant;
 using MechkeyShop.Models;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Shared.Common;
-using Shared.ViewModels.Product;
 
 namespace MechkeyShop.Controllers
 {
     public class ProductController : Controller
     {
-        private readonly IProductService productService;
-        private readonly ICategoryService categoryService;
-        private readonly IApplicaionUserService applicaionUserService;
-        private readonly IProductRatingService ratingService;
+        private readonly ISender _sender;
 
-        public ProductController(IProductService productService,
-            ICategoryService categoryService,
-            IApplicaionUserService applicaionUserService,
-            IProductRatingService ratingService)
+        public ProductController(ISender sender)
         {
-            this.productService = productService;
-            this.categoryService = categoryService;
-            this.applicaionUserService = applicaionUserService;
-            this.ratingService = ratingService;
+            _sender = sender;
         }
 
-        public async Task<IActionResult> IndexAsync(ProductPageViewModel model)
+        public async Task<IActionResult> IndexAsync(ProductPageViewModel model, CancellationToken cancellationToken = default)
         {
-            bool ascOrder = model.AscendingOrder == 1 ? true : false;
+            var resultListProduct = await _sender.Send(new GetProductListQuery
+            {
+                PageNumber = model.Page,
+                PageSize = model.PageSize,
+                Search = model.SearchTerm ?? "",
+                CategoryId = model.CategoryId ?? "",
+                SortCol = model.SortCol ?? "",
+                Asc = model.AscendingOrder == 1
+            }, cancellationToken);
 
-            var resultListProduct = await productService.GetAllAsync(
-                new PaginationReqModel
-                { Page = model.Page, PageSize = model.PageSize, SearchTerm = model.SearchTerm },
-            model.CategoryId, model.SortCol, ascOrder);
-
-            var resultListCategory = await categoryService.GetAllAsync(new PaginationReqModel
-            { Page = 1, PageSize = 10, SearchTerm = "" });
+            var resultListCategory = await _sender.Send(new GetCategoryListQuery(), cancellationToken);
 
             int totalPages = (int)Math.Ceiling(resultListProduct.Data.TotalItems / (double)resultListProduct.Data.PageSize);
 
@@ -63,36 +58,31 @@ namespace MechkeyShop.Controllers
         }
 
         [HttpGet("/Product/Detail/{id:guid}")]
-        public async Task<IActionResult> Detail(Guid id)
+        public async Task<IActionResult> Detail(Guid id, CancellationToken cancellationToken = default)
         {
-            var result = await productService.GetByIdAsync(id);
-            var category = await categoryService.GetByIdAsync(result.Data.CategoryId);
+            var result = await _sender.Send(new GetProductByIdQuery { Id = id }, cancellationToken);
             return View(result.Data);
         }
 
         [HttpPost("/Product/SubmitRating/{id:guid}")]
         [Authorize(Roles = "2")]
-        public async Task<IActionResult> SubmitRating(Guid id, int score, string comment)
+        public async Task<IActionResult> SubmitRating(Guid id, int score, string comment, CancellationToken cancellationToken = default)
         {
             try
             {
-
                 var user = HttpContext.User;
                 var userId = user.FindFirst("Id")?.Value;
 
-                var infoUser = await applicaionUserService.GetByIdAsync(Guid.Parse(userId));
+                var infoUser = await _sender.Send(new GetUserByIdQuery { Id = Guid.Parse(userId) }, cancellationToken);
 
-                var model = new ProductRatingModel
+                await _sender.Send(new CreateProductRatingCommand
                 {
                     Stars = score,
                     Comment = comment ?? "",
                     UserId = Guid.Parse(userId),
                     ProductId = id,
-                    RatedAt = DateTime.UtcNow,
-                    Name = infoUser.Data.Name,
-                };
-
-                var result = await ratingService.AddAsync(model);
+                    Name = infoUser.Data.Name
+                }, cancellationToken);
 
                 return Redirect($"/Product/Detail/{id}");
             }

@@ -32,5 +32,11 @@ namespace Domain.Exceptions
             Type = ExceptionType.HANDLED_FAILED;
             Message = "Validation Order failed";
         }
+
+        public OrderValidateFailedException(string message)
+        {
+            Type = ExceptionType.VALIDATION_FAILED;
+            Message = message;
+        }
     }
 }

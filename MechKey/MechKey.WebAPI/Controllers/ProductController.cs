@@ -1,6 +1,6 @@
 ﻿using Application.Catalog.Products.Commands;
+using Application.Catalog.Products.Queries;
 using Asp.Versioning;
-using MechKey.Application.Catalog.Products.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Shared.ViewModels.Product;
@@ -31,9 +31,9 @@ namespace WebAPI.Controllers
         {
             var result = await _sender.Send(new GetProductListQuery
             {
-                Page = page,
+                PageNumber = page,
                 PageSize = pageSize,
-                SearchTerm = searchTerm,
+                Search = searchTerm,
                 CategoryId = categoryId,
                 SortCol = sortCol,
                 Asc = asc
@@ -56,13 +56,14 @@ namespace WebAPI.Controllers
         }
 
         [HttpGet("{id:guid}/ratings")]
-        public async Task<IActionResult> GetRatings(Guid id, int pageSize = 4, bool ascOrder = false, CancellationToken cancellationToken = default)
+        public async Task<IActionResult> GetRatings(Guid id, int page = 1, int pageSize = 4, bool ascOrder = false, CancellationToken cancellationToken = default)
         {
             var result = await _sender.Send(new GetProductRatingsQuery
             {
                 ProductId = id,
+                PageNumber = page,
                 PageSize = pageSize,
-                AscOrder = ascOrder
+                Asc = ascOrder
             }, cancellationToken);
             return Ok(result);
         }

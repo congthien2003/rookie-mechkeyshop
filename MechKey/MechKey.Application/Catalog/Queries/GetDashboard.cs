@@ -30,9 +30,9 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, Result<Das
     {
         try
         {
-            var orders = _dbContext.Orders.AsQueryable();
-            var products = _dbContext.Products.AsQueryable();
-            var users = _dbContext.ApplicationUsers.AsQueryable();
+            var orders = _dbContext.Orders.AsNoTracking().Where(o => !o.IsDeleted);
+            var products = _dbContext.Products.AsNoTracking().Where(p => !p.IsDeleted);
+            var users = _dbContext.ApplicationUsers.AsNoTracking().Where(u => !u.IsDeleted);
 
             var dashboardData = new DashboardData
             {
@@ -41,8 +41,8 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, Result<Das
                 TotalOrderCount = await orders.CountAsync(ct),
                 TotalOrderCompleted = await orders.CountAsync(o => o.Status == OrderStatus.Completed, ct),
                 TotalOrderPending = await orders.CountAsync(o => o.Status == OrderStatus.Pending, ct),
-                TotalProductAvailable = await products.CountAsync(p => !p.IsDeleted, ct),
-                TotalUserAvailable = await users.CountAsync(u => !u.IsDeleted, ct)
+                TotalProductAvailable = await products.CountAsync(ct),
+                TotalUserAvailable = await users.CountAsync(ct)
             };
 
             return Result<DashboardData>.Success("Get dashboard data success", dashboardData);

@@ -1,7 +1,8 @@
-﻿using Application.Interfaces.IServices;
+﻿using Application.Orders.Commands;
+using Application.Orders.Queries;
 using Asp.Versioning;
+using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using Shared.Common;
 using Shared.ViewModels.Order;
 
 namespace WebAPI.Controllers
@@ -11,11 +12,11 @@ namespace WebAPI.Controllers
     [ApiController]
     public class OrderController : ControllerBase
     {
-        private readonly IOrderService _orderService;
+        private readonly ISender _sender;
 
-        public OrderController(IOrderService orderService)
+        public OrderController(ISender sender)
         {
-            _orderService = orderService;
+            _sender = sender;
         }
 
         [HttpGet("list")]
@@ -29,36 +30,44 @@ namespace WebAPI.Controllers
             bool asc = true,
             CancellationToken cancellationToken = default)
         {
-            PaginationReqModel pagination = new PaginationReqModel()
+            var result = await _sender.Send(new GetOrderListQuery
             {
-                Page = page,
+                PageNumber = page,
                 PageSize = pageSize,
-                SearchTerm = searchTerm,
-            };
-
-            var result = await _orderService.GetAllOrders(pagination, startDate, endDate, sortCol, asc, cancellationToken);
+                Search = searchTerm,
+                StartDate = startDate,
+                EndDate = endDate,
+                SortCol = sortCol,
+                Asc = asc
+            }, cancellationToken);
             return Ok(result);
         }
 
         [HttpGet("{id:guid}")]
         public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken = default)
         {
-            var result = await _orderService.GetOrdersById(id, cancellationToken);
-            return Ok(result);
+            var result = await _sender.Send(new GetOrderByIdQuery { Id = id }, cancellationToken);
+            return Ok(result.Data);
         }
 
         [HttpPut]
         public async Task<IActionResult> Update(UpdateInfoOrderModel model, CancellationToken cancellationToken = default)
         {
-            var result = await _orderService.UpdateOrder(model, cancellationToken);
-            return Ok(result);
+            var result = await _sender.Send(new UpdateOrderCommand
+            {
+                Id = model.Id,
+                Status = model.Status,
+                Address = model.Address,
+                Phone = model.Phone
+            }, cancellationToken);
+            return Ok(result.Data);
         }
 
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken = default)
         {
-            var result = await _orderService.DeleteOrder(id, cancellationToken);
-            return Ok(result);
+            var result = await _sender.Send(new DeleteOrderCommand { Id = id }, cancellationToken);
+            return Ok(result.IsSuccess);
         }
     }
 }
