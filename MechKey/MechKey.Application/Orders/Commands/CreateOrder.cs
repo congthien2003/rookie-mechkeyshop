@@ -1,7 +1,6 @@
 using Application.Comoon;
 using Application.Events;
 using Application.Interfaces;
-using Application.Interfaces.IUnitOfWork;
 using Domain.Entity;
 using Domain.Enum;
 using Domain.Exceptions;
@@ -44,14 +43,14 @@ public class CreateOrderValidator
 public class CreateOrderHandler : IRequestHandler<CreateOrderCommand, Result<OrderModel>>
 {
     private readonly IApplicationDbContext _dbContext;
-    private readonly IOrderUnitOfWork _unitOfWork;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly IEventBus _eventBus;
     private readonly IOrderMapping _orderMapping;
     private readonly IOrderItemMapping _orderItemMapping;
 
     public CreateOrderHandler(
         IApplicationDbContext dbContext,
-        IOrderUnitOfWork unitOfWork,
+        IUnitOfWork unitOfWork,
         IEventBus eventBus,
         IOrderMapping orderMapping,
         IOrderItemMapping orderItemMapping)

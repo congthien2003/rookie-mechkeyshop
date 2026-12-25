@@ -62,12 +62,12 @@ All `WebAPI` endpoints and the `MechkeyShop` portal (controllers and view compon
 Key rules that differ from defaults:
 
 - **Static validators**, not FluentValidation. Pattern: `XxxValidator.Validate(command)` throws on failure.
-- **No repository layer** in handlers. Inject `IApplicationDbContext`. The repositories used to filter and load data for you, so handlers must do it: filter `!x.IsDeleted`, delete by setting `IsDeleted = true` (never `Remove`), and `Include` what the mapping reads (e.g. `ProductRatings` for `TotalRating`).
+- **No repository layer**. Handlers and shared services inject `IApplicationDbContext`. Nothing filters or loads data for you, so always: filter `!x.IsDeleted`, delete by setting `IsDeleted = true` (never `Remove`), and `Include` what the mapping reads (e.g. `ProductRatings` for `TotalRating`).
 - **One file per use case** contains request class + validator class + handler class. File name matches the command/query name (e.g. `CreateCategory.cs`).
 - **Controller injects `ISender`** only (from MediatR). One-liner endpoints: `await _sender.Send(new CreateCategoryCommand { ... }, ct)`.
 - Command naming: `{Action}{Entity}Command`. Query naming: `Get{Entity}{Filter}Query`. Validator: `{Action}{Entity}Validator`. Handler: `{Action}{Entity}Handler` / `Get{Entity}{Filter}Handler`.
 - **Result pattern**: All command/query return `Result`, `Result<T>` or `Result<PagedResult<T>>`. A few endpoints (`orders/{id}`, `PUT/DELETE orders`, `supabase/delete-image`) unwrap it to keep their existing response shape.
-- Handlers that need a transaction use `IProductUnitOfWork` / `IOrderUnitOfWork`. Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
+- One `SaveChangesAsync` is already atomic. Use `IUnitOfWork` only when a handler needs an explicit transaction (e.g. `CreateOrder` publishes an event before committing). Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
 
 ### DI Registration Order
 
@@ -81,7 +81,7 @@ Key rules that differ from defaults:
 ### Testing
 
 - Framework: **xUnit** + **Moq** + EF Core InMemory (`test/Abstraction`); handler tests extend `HandlerTestBase`
-- Test projects under `MechKey/test/`: `Application.Tests`, `Domain.Test`, `Repository.Test`, `Abstraction`
+- Test projects under `MechKey/test/`: `Application.Tests`, `Domain.Test`, `Abstraction`
 - Run single test: `dotnet test MechKey\MechKey.sln --filter "FullyQualifiedName~CatalogHandlerTest"`
 - No CI workflows configured (`.github/workflows/` is empty).
 

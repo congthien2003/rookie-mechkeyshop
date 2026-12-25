@@ -1,27 +1,33 @@
-﻿using Application.Interfaces.IServices;
+using Application.Interfaces;
+using Application.Interfaces.IServices;
 using Domain.Entity;
-using Domain.IRepositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace Application.Services
 {
     public class ProductSalesTracker : IProductSalesTracker
     {
-        private readonly IProductRepository<Product> _repository;
+        private readonly IApplicationDbContext _dbContext;
 
-        public ProductSalesTracker(IProductRepository<Product> repository)
+        public ProductSalesTracker(IApplicationDbContext dbContext)
         {
-            _repository = repository;
+            _dbContext = dbContext;
         }
 
         public async Task ProductIncreaseSellCount(IEnumerable<OrderItem> orderItems, CancellationToken cancellationToken = default)
         {
-            foreach (var item in orderItems)
+            var items = orderItems.ToList();
+            var productIds = items.Select(item => item.ProductId).Distinct().ToList();
+            var products = await _dbContext.Products
+                .Where(p => productIds.Contains(p.Id) && !p.IsDeleted)
+                .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+            foreach (var item in items)
             {
-                var product = await _repository.GetByIdAsync(item.ProductId, cancellationToken);
-                if (product == null) continue;
+                if (!products.TryGetValue(item.ProductId, out var product)) continue;
 
                 product.IncreaseSellCount(item.Quantity);
-                await _repository.UpdateAsync(product, cancellationToken);
+                product.LastUpdatedAt = DateTime.UtcNow;
             }
         }
     }

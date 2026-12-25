@@ -1,8 +1,9 @@
 using Application.Events;
+using Application.Interfaces;
 using Application.Interfaces.IServices;
-using Application.Interfaces.IUnitOfWork;
 using Application.Orders.Commands;
 using Application.Orders.Queries;
+using Application.Services;
 using Domain.Entity;
 using Domain.Enum;
 using Domain.Exceptions;
@@ -15,7 +16,7 @@ namespace Application.Test.Handlers;
 
 public class OrderHandlerTest : HandlerTestBase
 {
-    private readonly Mock<IOrderUnitOfWork> _unitOfWork = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Mock<IProductSalesTracker> _salesTracker = new();
 
     private CreateOrderHandler CreateHandler() =>
@@ -91,6 +92,26 @@ public class OrderHandlerTest : HandlerTestBase
         Assert.Equal("HN", (await Db.Orders.AsNoTracking().SingleAsync()).Address);
         _salesTracker.Verify(t => t.ProductIncreaseSellCount(
             It.IsAny<IEnumerable<OrderItem>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateOrder_WhenAccepted_SavesStockAndSellCount_SkippingDeletedProducts()
+    {
+        var category = AddCategory();
+        var product = AddProduct(category, stock: 10, sellCount: 3);
+        var deleted = AddProduct(category, "Deleted", isDeleted: true, stock: 10);
+        var order = AddOrder(AddUser(), product, quantity: 2);
+        order.OrderItems.Add(new OrderItem { ProductId = product.Id, Quantity = 1 });
+        order.OrderItems.Add(new OrderItem { ProductId = deleted.Id, Quantity = 5 });
+        await Db.SaveChangesAsync();
+        Db.ChangeTracker.Clear();
+
+        await new UpdateOrderHandler(Db, new ProductSalesTracker(Db), OrderMapping).Handle(
+            new UpdateOrderCommand { Id = order.Id, Status = (int)OrderStatus.Accepted, Address = "HN", Phone = "0911111111" }, default);
+
+        var products = await Db.Products.AsNoTracking().ToDictionaryAsync(p => p.Id);
+        Assert.Equal((7, 6), (products[product.Id].Stock, products[product.Id].SellCount));
+        Assert.Equal(10, products[deleted.Id].Stock);
     }
 
     [Fact]

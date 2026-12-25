@@ -3,9 +3,8 @@ using Application.Catalog.Categories.Queries;
 using Application.Catalog.Products.Commands;
 using Application.Catalog.Products.Queries;
 using Application.Catalog.Queries;
+using Application.Interfaces;
 using Application.Interfaces.IServices;
-using Application.Interfaces.IUnitOfWork;
-using Domain.Entity;
 using Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -228,32 +227,47 @@ public class CatalogHandlerTest : HandlerTestBase
         images.Verify(i => i.RequestDeleteAsync("https://cdn/new", It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CreateProduct_CommitsOrCleansUpUploadedImage(bool saveFails)
+    [Fact]
+    public async Task CreateProduct_PersistsWithUploadedImage_AndClearsCache()
+    {
+        var category = AddCategory();
+        var images = NewImageService();
+
+        var result = await new CreateProductHandler(
+                Db, images.Object, Redis.Object, ProductMapping, NullLogger<CreateProductHandler>.Instance)
+            .Handle(NewProduct(category.Id), default);
+
+        Assert.Equal("https://cdn/new", (await Db.Products.AsNoTracking().SingleAsync(p => p.Id == result.Data.Id)).ImageUrl);
+        Redis.Verify(r => r.RemoveByPrefixAsync("product", It.IsAny<CancellationToken>()), Times.Once);
+        images.Verify(i => i.RequestDeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateProduct_DeletesUploadedImage_WhenSaveFails()
+    {
+        var images = NewImageService();
+        var failingDb = new Mock<IApplicationDbContext>();
+        failingDb.Setup(d => d.Products).Returns(Db.Products);
+        failingDb.Setup(d => d.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new DbUpdateException());
+
+        await Assert.ThrowsAsync<ProductHandleFailedException>(() => new CreateProductHandler(
+                failingDb.Object, images.Object, Redis.Object, ProductMapping, NullLogger<CreateProductHandler>.Instance)
+            .Handle(NewProduct(Guid.NewGuid()), default));
+
+        images.Verify(i => i.RequestDeleteAsync("https://cdn/new", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static CreateProductCommand NewProduct(Guid categoryId) => new()
+    {
+        Name = "GMK67", Price = 1, CategoryId = categoryId, ImageData = "data:image/png;base64,AAAA"
+    };
+
+    private static Mock<IImageService> NewImageService()
     {
         var images = new Mock<IImageService>();
         images.Setup(i => i.UploadAsync(It.IsAny<string>()))
             .ReturnsAsync(new UploadFileResponseModel { PublicUrl = "https://cdn/new" });
-        var unitOfWork = new Mock<IProductUnitOfWork>();
-        var create = unitOfWork.Setup(u => u.ProductRepository.CreateAsync(It.IsAny<Product>(), It.IsAny<CancellationToken>()));
-        if (saveFails)
-            create.ThrowsAsync(new InvalidOperationException());
-        else
-            create.ReturnsAsync((Product p, CancellationToken _) => p);
-        var handler = new CreateProductHandler(
-            unitOfWork.Object, images.Object, Redis.Object, ProductMapping, NullLogger<CreateProductHandler>.Instance);
-        var command = new CreateProductCommand { Name = "GMK67", Price = 1, CategoryId = Guid.NewGuid(), ImageData = "data:image/png;base64,AAAA" };
-
-        if (saveFails)
-            await Assert.ThrowsAsync<ProductHandleFailedException>(() => handler.Handle(command, default));
-        else
-            Assert.Equal("https://cdn/new", (await handler.Handle(command, default)).Data.ImageUrl);
-
-        unitOfWork.Verify(u => u.CommitAsync(It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 0 : 1));
-        unitOfWork.Verify(u => u.RollbackAsync(It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 1 : 0));
-        images.Verify(i => i.RequestDeleteAsync("https://cdn/new", It.IsAny<CancellationToken>()), Times.Exactly(saveFails ? 1 : 0));
+        return images;
     }
 
     [Fact]

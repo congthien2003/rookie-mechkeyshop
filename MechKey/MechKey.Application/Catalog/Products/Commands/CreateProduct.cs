@@ -1,7 +1,7 @@
 using Application.Comoon;
+using Application.Interfaces;
 using Application.Interfaces.IApiClient.Redis;
 using Application.Interfaces.IServices;
-using Application.Interfaces.IUnitOfWork;
 using Domain.Entity;
 using Domain.Exceptions;
 using MediatR;
@@ -45,20 +45,20 @@ public class CreateProductValidator
 
 public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result<ProductModel>>
 {
-    private readonly IProductUnitOfWork _unitOfWork;
+    private readonly IApplicationDbContext _dbContext;
     private readonly IImageService _imageService;
     private readonly IRedisService _redisService;
     private readonly IProductMapping _productMapping;
     private readonly ILogger<CreateProductHandler> _logger;
 
     public CreateProductHandler(
-        IProductUnitOfWork unitOfWork,
+        IApplicationDbContext dbContext,
         IImageService imageService,
         IRedisService redisService,
         IProductMapping productMapping,
         ILogger<CreateProductHandler> logger)
     {
-        _unitOfWork = unitOfWork;
+        _dbContext = dbContext;
         _imageService = imageService;
         _redisService = redisService;
         _productMapping = productMapping;
@@ -71,50 +71,35 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
 
         var uploadedImage = await _imageService.UploadAsync(request.ImageData);
 
+        var entity = new Product
+        {
+            Id = Guid.NewGuid(),
+            Name = request.Name,
+            Description = request.Description,
+            CategoryId = request.CategoryId,
+            Price = request.Price,
+            ImageUrl = uploadedImage.PublicUrl,
+            Variants = JsonConvert.SerializeObject(request.Variants),
+            LastUpdatedAt = DateTime.UtcNow
+        };
+
         try
         {
-            await _unitOfWork.BeginTransactionAsync(ct);
-
-            var entity = new Product
-            {
-                Id = Guid.NewGuid(),
-                Name = request.Name,
-                Description = request.Description,
-                CategoryId = request.CategoryId,
-                Price = request.Price,
-                Variants = JsonConvert.SerializeObject(request.Variants),
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                LastUpdatedAt = DateTime.UtcNow
-            };
-
-            ProductImage productImage = new ProductImage
-            {
-                FilePath = uploadedImage.FilePath,
-                Url = uploadedImage.PublicUrl,
-                ProductId = entity.Id,
-                IsDeleted = false,
-                CreatedAt = DateTime.UtcNow,
-                LastUpdatedAt = DateTime.UtcNow,
-            };
-
-            entity.ImageUrl = uploadedImage.PublicUrl;
-
-            var newEntity = await _unitOfWork.ProductRepository.CreateAsync(entity, ct);
-
-            await _unitOfWork.CommitAsync(ct);
-            await _redisService.RemoveByPrefixAsync("product", ct);
-            return Result<ProductModel>.Success("Add product success", _productMapping.ToProductModel(newEntity));
+            _dbContext.Products.Add(entity);
+            await _dbContext.SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occurred in {Method}. Model: {Model}, Message: {Message}", nameof(Handle), request, ex.Message);
+            _logger.LogError(ex, "Error occurred in {Method}. ProductName: {ProductName}", nameof(Handle), request.Name);
 
-            await _imageService.RequestDeleteAsync(uploadedImage.PublicUrl, ct);
-
-            await _unitOfWork.RollbackAsync(ct);
+            // The product was not saved, so the uploaded image is orphaned
+            await _imageService.RequestDeleteAsync(uploadedImage.PublicUrl, CancellationToken.None);
 
             throw new ProductHandleFailedException();
         }
+
+        await _redisService.RemoveByPrefixAsync("product", ct);
+
+        return Result<ProductModel>.Success("Add product success", _productMapping.ToProductModel(entity));
     }
 }
