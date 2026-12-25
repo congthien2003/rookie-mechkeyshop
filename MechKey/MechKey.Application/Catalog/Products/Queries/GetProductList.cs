@@ -10,14 +10,10 @@ using Shared.ViewModels.Product;
 
 namespace Application.Catalog.Products.Queries;
 
-public class GetProductListQuery : IRequest<Result<PagedResult<ProductModel>>>
+public class GetProductListQuery : PaginationRequest, IRequest<Result<PagedResult<ProductModel>>>
 {
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = 10;
-    public string SearchTerm { get; init; } = "";
     public string CategoryId { get; init; } = "";
     public string SortCol { get; init; } = "";
-    public bool Asc { get; init; } = true;
 }
 
 public class GetProductListHandler : IRequestHandler<GetProductListQuery, Result<PagedResult<ProductModel>>>
@@ -38,7 +34,7 @@ public class GetProductListHandler : IRequestHandler<GetProductListQuery, Result
 
     public async Task<Result<PagedResult<ProductModel>>> Handle(GetProductListQuery request, CancellationToken ct)
     {
-        string key = $"product-{request.Page}-{request.PageSize}-{request.CategoryId}-{request.SearchTerm}-{request.SortCol}-{request.Asc}";
+        string key = $"product-{request.PageNumber}-{request.PageSize}-{request.CategoryId}-{request.Search}-{request.SortCol}-{request.Asc}";
         var data = _redisService.Get<PagedResult<ProductModel>>(key);
         if (data is not null)
         {
@@ -56,41 +52,24 @@ public class GetProductListHandler : IRequestHandler<GetProductListQuery, Result
             query = query.Where(q => q.Category.Id.ToString() == request.CategoryId);
         }
 
-        if (!string.IsNullOrEmpty(request.SearchTerm))
+        if (!string.IsNullOrEmpty(request.Search))
         {
-            query = query.Where(u => u.Name.Contains(request.SearchTerm));
+            query = query.Where(u => u.Name.Contains(request.Search));
         }
 
-        if (!string.IsNullOrEmpty(request.SortCol))
+        query = request.SortCol switch
         {
-            switch (request.SortCol)
-            {
-                case "price":
-                    query = request.Asc ? query.OrderBy(p => p.Price) : query.OrderByDescending(p => p.Price);
-                    break;
-                case "createdAt":
-                    query = request.Asc ? query.OrderBy(p => p.CreatedAt) : query.OrderByDescending(p => p.CreatedAt);
-                    break;
-                default:
-                    query = query.OrderBy(p => p.Id);
-                    break;
-            }
-        }
+            "price" => request.Asc ? query.OrderBy(p => p.Price) : query.OrderByDescending(p => p.Price),
+            "createdAt" => request.Asc ? query.OrderBy(p => p.CreatedAt) : query.OrderByDescending(p => p.CreatedAt),
+            _ => query.OrderBy(p => p.Id)
+        };
 
         var totalCount = await query.CountAsync(ct);
         var items = await query
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+            .Paginate(request)
             .ToListAsync(ct);
 
-        data = new PagedResult<ProductModel>
-        {
-            Items = _productMapping.ToListProductModel(items),
-            TotalItems = totalCount,
-            Page = request.Page,
-            PageSize = request.PageSize,
-            TotalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize),
-        };
+        data = PagedResult<ProductModel>.Create(_productMapping.ToListProductModel(items), totalCount, request);
 
         await _redisService.Set(key, data, 15);
 

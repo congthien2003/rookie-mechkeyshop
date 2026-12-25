@@ -8,15 +8,11 @@ using Shared.ViewModels.Order;
 
 namespace Application.Orders.Queries;
 
-public class GetOrderListQuery : IRequest<Result<PagedResult<OrderModel>>>
+public class GetOrderListQuery : PaginationRequest, IRequest<Result<PagedResult<OrderModel>>>
 {
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = 10;
-    public string SearchTerm { get; init; } = "";
     public string StartDate { get; init; } = "";
     public string EndDate { get; init; } = "";
     public string SortCol { get; init; } = "";
-    public bool Asc { get; init; } = true;
 }
 
 public class GetOrderListHandler : IRequestHandler<GetOrderListQuery, Result<PagedResult<OrderModel>>>
@@ -44,27 +40,23 @@ public class GetOrderListHandler : IRequestHandler<GetOrderListQuery, Result<Pag
             query = query.Where(o => o.CreatedAt <= endDate);
         }
 
-        if (!string.IsNullOrEmpty(request.SearchTerm))
+        if (!string.IsNullOrEmpty(request.Search))
         {
-            query = query.Where(o => o.User.Name.Contains(request.SearchTerm)
-                || o.User.Email.Contains(request.SearchTerm)
-                || o.Phone.Contains(request.SearchTerm));
+            query = query.Where(o => o.User.Name.Contains(request.Search)
+                || o.User.Email.Contains(request.Search)
+                || o.Phone.Contains(request.Search));
         }
 
-        if (!string.IsNullOrEmpty(request.SortCol))
+        query = request.SortCol switch
         {
-            query = request.SortCol switch
-            {
-                "date" => request.Asc ? query.OrderBy(o => o.CreatedAt) : query.OrderByDescending(o => o.CreatedAt),
-                "amount" => request.Asc ? query.OrderBy(o => o.TotalAmount) : query.OrderByDescending(o => o.TotalAmount),
-                _ => query.OrderBy(o => o.Id)
-            };
-        }
+            "date" => request.Asc ? query.OrderBy(o => o.CreatedAt) : query.OrderByDescending(o => o.CreatedAt),
+            "amount" => request.Asc ? query.OrderBy(o => o.TotalAmount) : query.OrderByDescending(o => o.TotalAmount),
+            _ => query.OrderBy(o => o.Id)
+        };
 
         var totalCount = await query.CountAsync(ct);
         var items = await query
-            .Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize)
+            .Paginate(request)
             .Select(o => new OrderModel
             {
                 Id = o.Id,
@@ -90,13 +82,7 @@ public class GetOrderListHandler : IRequestHandler<GetOrderListQuery, Result<Pag
             })
             .ToListAsync(ct);
 
-        return Result<PagedResult<OrderModel>>.Success("Get list order success", new PagedResult<OrderModel>
-        {
-            Items = items,
-            TotalItems = totalCount,
-            Page = request.Page,
-            PageSize = request.PageSize,
-            TotalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize)
-        });
+        return Result<PagedResult<OrderModel>>.Success("Get list order success",
+            PagedResult<OrderModel>.Create(items, totalCount, request));
     }
 }

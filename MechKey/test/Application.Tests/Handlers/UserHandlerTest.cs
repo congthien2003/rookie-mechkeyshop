@@ -117,7 +117,7 @@ public class UserHandlerTest : HandlerTestBase
 
         await new DeleteUserHandler(Db).Handle(new DeleteUserCommand { Id = user.Id }, default);
 
-        var list = await new GetUserListHandler(Db, UserMapping).Handle(new GetUserListQuery { SearchTerm = "test.com" }, default);
+        var list = await new GetUserListHandler(Db, UserMapping).Handle(new GetUserListQuery { Search = "test.com" }, default);
         Assert.Equal("stay@test.com", Assert.Single(list.Data.Items).Email);
         await Assert.ThrowsAsync<UserNotFoundException>(() =>
             new GetUserByIdHandler(Db, UserMapping).Handle(new GetUserByIdQuery { Id = user.Id }, default));

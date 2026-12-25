@@ -9,7 +9,9 @@ using Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Shared.Common;
 using Shared.Mapping.Implementations;
+using Shared.ViewModels.Category;
 using Shared.ViewModels.ImageUpload;
 
 namespace Application.Test.Handlers;
@@ -40,7 +42,7 @@ public class CatalogHandlerTest : HandlerTestBase
         AddCategory("Switch");
 
         var result = await new GetCategoryListHandler(Db, Redis.Object, CategoryMapping)
-            .Handle(new GetCategoryListQuery { SearchTerm = "Keyboard", Page = 2, PageSize = 1 }, default);
+            .Handle(new GetCategoryListQuery { Search = "Keyboard", PageNumber = 2, PageSize = 1 }, default);
 
         Assert.Equal("Keyboard B", Assert.Single(result.Data.Items).Name);
         Assert.Equal(2, result.Data.TotalPages);
@@ -300,6 +302,48 @@ public class CatalogHandlerTest : HandlerTestBase
             .Handle(new GetProductRatingsQuery { ProductId = product.Id }, default);
 
         Assert.Equal("Alice", Assert.Single(result.Data.Items).Name);
+    }
+
+    [Fact]
+    public async Task GetProductRatings_DefaultsToFourNewestFirst_AndReturnsRequestedPage()
+    {
+        var product = AddProduct(AddCategory());
+        for (var stars = 1; stars <= 5; stars++) AddRating(product, AddUser(), stars);
+        var handler = new GetProductRatingsHandler(Db, new ProductRatingMapping());
+
+        var first = await handler.Handle(new GetProductRatingsQuery { ProductId = product.Id }, default);
+        var second = await handler.Handle(new GetProductRatingsQuery { ProductId = product.Id, PageNumber = 2 }, default);
+
+        Assert.Equal([5, 4, 3, 2], first.Data.Items.Select(r => r.Stars));
+        Assert.Equal(1, Assert.Single(second.Data.Items).Stars);
+        Assert.Equal((2, 4, 5, 2), (second.Data.Page, second.Data.PageSize, second.Data.TotalItems, second.Data.TotalPages));
+    }
+
+    [Fact]
+    public async Task GetCategoryList_CachesEachSearchAndDirectionSeparately()
+    {
+        var keys = new List<string>();
+        Redis.Setup(r => r.Get<PagedResult<CategoryModel>>(It.IsAny<string>())).Callback<string>(keys.Add);
+        AddCategory("A");
+        AddCategory("B");
+        var handler = new GetCategoryListHandler(Db, Redis.Object, CategoryMapping);
+
+        await handler.Handle(new GetCategoryListQuery(), default);
+        await handler.Handle(new GetCategoryListQuery { Search = "A" }, default);
+        var descending = await handler.Handle(new GetCategoryListQuery { Asc = false }, default);
+
+        Assert.Equal(["B", "A"], descending.Data.Items.Select(c => c.Name));
+        Assert.Equal(3, keys.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-1, -5)]
+    public void PaginationRequest_ClampsToFirstPageAndAtLeastOneItem(int pageNumber, int pageSize)
+    {
+        var query = new GetProductListQuery { PageNumber = pageNumber, PageSize = pageSize };
+
+        Assert.Equal((1, 1), (query.PageNumber, query.PageSize));
     }
 
     [Fact]

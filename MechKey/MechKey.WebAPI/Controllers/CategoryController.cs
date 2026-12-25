@@ -22,13 +22,14 @@ namespace WebAPI.Controllers
         }
 
         [HttpGet("list")]
-        public async Task<Result<PagedResult<CategoryModel>>> GetList(int page = 1, int pageSize = 10, string searchTerm = "", CancellationToken cancellationToken = default)
+        public async Task<Result<PagedResult<CategoryModel>>> GetList(int page = 1, int pageSize = 10, string searchTerm = "", bool asc = true, CancellationToken cancellationToken = default)
         {
             return await _sender.Send(new GetCategoryListQuery
             {
-                Page = page,
+                PageNumber = page,
                 PageSize = pageSize,
-                SearchTerm = searchTerm
+                Search = searchTerm,
+                Asc = asc
             }, cancellationToken);
         }
 

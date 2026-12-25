@@ -24,9 +24,9 @@ namespace MechkeyShop.Controllers
         {
             var resultListProduct = await _sender.Send(new GetProductListQuery
             {
-                Page = model.Page,
+                PageNumber = model.Page,
                 PageSize = model.PageSize,
-                SearchTerm = model.SearchTerm ?? "",
+                Search = model.SearchTerm ?? "",
                 CategoryId = model.CategoryId ?? "",
                 SortCol = model.SortCol ?? "",
                 Asc = model.AscendingOrder == 1

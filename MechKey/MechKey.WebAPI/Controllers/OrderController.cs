@@ -32,9 +32,9 @@ namespace WebAPI.Controllers
         {
             var result = await _sender.Send(new GetOrderListQuery
             {
-                Page = page,
+                PageNumber = page,
                 PageSize = pageSize,
-                SearchTerm = searchTerm,
+                Search = searchTerm,
                 StartDate = startDate,
                 EndDate = endDate,
                 SortCol = sortCol,

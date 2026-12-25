@@ -67,6 +67,7 @@ Key rules that differ from defaults:
 - **Controller injects `ISender`** only (from MediatR). One-liner endpoints: `await _sender.Send(new CreateCategoryCommand { ... }, ct)`.
 - Command naming: `{Action}{Entity}Command`. Query naming: `Get{Entity}{Filter}Query`. Validator: `{Action}{Entity}Validator`. Handler: `{Action}{Entity}Handler` / `Get{Entity}{Filter}Handler`.
 - **Result pattern**: All command/query return `Result`, `Result<T>` or `Result<PagedResult<T>>`. A few endpoints (`orders/{id}`, `PUT/DELETE orders`, `supabase/delete-image`) unwrap it to keep their existing response shape.
+- **Paged lists**: the query inherits `PaginationRequest` (`PageNumber`, `PageSize`, `Asc`, `Search`) from `Shared/Common` and adds only its own filters. Order the query, then use `.Paginate(request)` and `PagedResult<T>.Create(...)`. Include every input in the cache key. HTTP parameter names stay `page` / `searchTerm`; controllers map them.
 - One `SaveChangesAsync` is already atomic. Use `IUnitOfWork` only when a handler needs an explicit transaction (e.g. `CreateOrder` publishes an event before committing). Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
 
 ### DI Registration Order

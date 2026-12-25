@@ -157,7 +157,7 @@ public class OrderHandlerTest : HandlerTestBase
 
         var result = await new GetOrderListHandler(Db).Handle(new GetOrderListQuery
         {
-            SearchTerm = "Alice",
+            Search = "Alice",
             SortCol = "amount",
             Asc = false,
             PageSize = 1

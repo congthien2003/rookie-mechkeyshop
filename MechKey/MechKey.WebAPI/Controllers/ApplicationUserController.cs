@@ -28,9 +28,9 @@ namespace WebAPI.Controllers
         {
             return await _sender.Send(new GetUserListQuery
             {
-                Page = page,
+                PageNumber = page,
                 PageSize = pageSize,
-                SearchTerm = searchTerm
+                Search = searchTerm
             }, cancellationToken);
         }
 

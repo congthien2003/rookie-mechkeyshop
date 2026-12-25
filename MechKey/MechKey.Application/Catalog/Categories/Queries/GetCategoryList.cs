@@ -9,12 +9,7 @@ using Shared.ViewModels.Category;
 
 namespace Application.Catalog.Categories.Queries;
 
-public class GetCategoryListQuery : IRequest<Result<PagedResult<CategoryModel>>>
-{
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = 10;
-    public string SearchTerm { get; init; } = "";
-}
+public class GetCategoryListQuery : PaginationRequest, IRequest<Result<PagedResult<CategoryModel>>>;
 
 public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Result<PagedResult<CategoryModel>>>
 {
@@ -34,34 +29,27 @@ public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Resu
 
     public async Task<Result<PagedResult<CategoryModel>>> Handle(GetCategoryListQuery request, CancellationToken ct)
     {
-        string key = $"category-{request.Page}-{request.PageSize}";
+        string key = $"category-{request.PageNumber}-{request.PageSize}-{request.Search}-{request.Asc}";
         var data = _redisService.Get<PagedResult<CategoryModel>>(key);
 
         if (data is null)
         {
             var query = _dbContext.Categories.AsNoTracking().Where(c => !c.IsDeleted);
 
-            if (!string.IsNullOrEmpty(request.SearchTerm))
+            if (!string.IsNullOrEmpty(request.Search))
             {
-                query = query.Where(c => c.Name.Contains(request.SearchTerm));
+                query = query.Where(c => c.Name.Contains(request.Search));
             }
 
             int totalCount = await query.CountAsync(ct);
 
+            query = request.Asc ? query.OrderBy(c => c.Name) : query.OrderByDescending(c => c.Name);
+
             var items = await query
-                .OrderBy(c => c.Name)
-                .Skip((request.Page - 1) * request.PageSize)
-                .Take(request.PageSize)
+                .Paginate(request)
                 .ToListAsync(ct);
 
-            data = new PagedResult<CategoryModel>
-            {
-                Items = _categoryMapping.ToListCategoryModel(items),
-                TotalItems = totalCount,
-                Page = request.Page,
-                PageSize = request.PageSize,
-                TotalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize)
-            };
+            data = PagedResult<CategoryModel>.Create(_categoryMapping.ToListCategoryModel(items), totalCount, request);
 
             await _redisService.Set(key, data, 120);
         }

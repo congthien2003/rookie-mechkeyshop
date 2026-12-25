@@ -94,11 +94,14 @@ public class CreateCategoryHandler : IRequestHandler<CreateCategoryCommand, Resu
 // File: Catalog/Queries/GetCategoryList.cs
 namespace Application.Catalog.Queries;
 
-public class GetCategoryListQuery : IRequest<Result<PagedResult<CategoryModel>>>
+// PaginationRequest (Shared/Common) có sẵn PageNumber, PageSize, Asc, Search
+public class GetCategoryListQuery : PaginationRequest, IRequest<Result<PagedResult<CategoryModel>>>;
+
+// Cần thêm filter thì khai báo thêm trong class kế thừa
+public class GetProductListQuery : PaginationRequest, IRequest<Result<PagedResult<ProductModel>>>
 {
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = 10;
-    public string SearchTerm { get; init; } = "";
+    public string CategoryId { get; init; } = "";
+    public string SortCol { get; init; } = "";
 }
 
 public class GetCategoryListHandler : IRequestHandler<GetCategoryListQuery, Result<PagedResult<CategoryModel>>>
@@ -175,7 +178,7 @@ public class CategoryController : ControllerBase
     {
         return await _sender.Send(new GetCategoryListQuery
         {
-            Page = page, PageSize = pageSize, SearchTerm = searchTerm
+            PageNumber = page, PageSize = pageSize, Search = searchTerm
         }, ct);
     }
 
