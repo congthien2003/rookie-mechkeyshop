@@ -176,13 +176,11 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Result
 | 13 | `GetProductRatings.cs` | Query | `ProductRatingService.GetAllByIdProductAsync` | DbContext |
 | 14 | `GetDashboard.cs` | Query | `DashboardService.GetDashboardDataAsync` | DbContext |
 
-## 7. Không đụng vào code cũ
+## 7. Service chỉ chứa logic dùng chung
 
-- Giữ nguyên tất cả service interfaces + implementations
-- Giữ nguyên các validator static cũ (`CategoryValidator`, `ProductValidator`)
+- Các service theo use case và validator cũ (`CategoryService`, `ProductService`, `CategoryValidator`...) đã được xóa sau khi port xong
+- Service chỉ giữ logic nhiều handler cùng dùng: `IImageService`, `IProductSalesTracker`, `IJwtManager`
 - Giữ nguyên mapping classes (`CategoryMapping`, `ProductMapping`, `ProductRatingMapping`)
-- Chỉ tạo mới command/query files, copy logic từ service cũ vào handler
-- Sau khi test ổn định, optionally xóa service cũ (không bắt buộc trong phase này)
 
 ## 8. Refactor Controller
 
@@ -294,7 +292,7 @@ Không cần thêm package vào `WebAPI.csproj` vì WebAPI đã reference Applic
 ## 11. Tổng kết các nguyên tắc
 
 1. **Slice feature**: Mỗi file = 1 use case hoàn chỉnh (request + validator + handler)
-2. **Không xóa code cũ**: Service, validator, mapping giữ nguyên
+2. **Service chỉ chứa logic dùng chung**: Use case nằm trong handler, không viết trong service
 3. **DbContext trực tiếp**: Handler dùng `ApplicationDbContext` thay vì repository
 4. **Static validator**: Giữ pattern validator static class, không dùng FluentValidation
 5. **Result pattern**: Giữ nguyên `Result<T>` làm response type cho command/query

@@ -18,6 +18,83 @@ namespace Application.Test.Handlers;
 public class CatalogHandlerTest : HandlerTestBase
 {
     [Fact]
+    public async Task CreateThenUpdateCategory_PersistsAndClearsCache()
+    {
+        var created = await new CreateCategoryHandler(Db, Redis.Object, CategoryMapping)
+            .Handle(new CreateCategoryCommand { Name = "Keyboards" }, default);
+        await new UpdateCategoryHandler(Db, Redis.Object, CategoryMapping, NullLogger<UpdateCategoryHandler>.Instance)
+            .Handle(new UpdateCategoryCommand { Id = created.Data.Id, Name = "Switches" }, default);
+
+        var loaded = await new GetCategoryByIdHandler(Db, CategoryMapping, NullLogger<GetCategoryByIdHandler>.Instance)
+            .Handle(new GetCategoryByIdQuery { Id = created.Data.Id }, default);
+
+        Assert.Equal("Keyboards", created.Data.Name);
+        Assert.Equal("Switches", loaded.Data.Name);
+        Redis.Verify(r => r.RemoveByPrefixAsync("category", It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task GetCategoryList_FiltersBySearchTermAndPages()
+    {
+        AddCategory("Keyboard A");
+        AddCategory("Keyboard B");
+        AddCategory("Switch");
+
+        var result = await new GetCategoryListHandler(Db, Redis.Object, CategoryMapping)
+            .Handle(new GetCategoryListQuery { SearchTerm = "Keyboard", Page = 2, PageSize = 1 }, default);
+
+        Assert.Equal("Keyboard B", Assert.Single(result.Data.Items).Name);
+        Assert.Equal(2, result.Data.TotalPages);
+    }
+
+    [Fact]
+    public void CategoryValidators_Throw_WhenNameIsEmpty()
+    {
+        Assert.Throws<CategoryInvalidDataException>(() => CreateCategoryValidator.Validate(new() { Name = "" }));
+        Assert.Throws<CategoryInvalidDataException>(() => UpdateCategoryValidator.Validate(new() { Id = Guid.NewGuid(), Name = "" }));
+    }
+
+    [Theory]
+    [InlineData("", 1, "data", "Product's name is required")]
+    [InlineData("GMK67", 1, "", "Product's image data is required")]
+    [InlineData("GMK67", -1, "data", "Price must be positive")]
+    public void CreateProductValidator_Throws_ForInvalidData(string name, double price, string imageData, string message)
+    {
+        var exception = Assert.Throws<ProductInvalidDataException>(() => CreateProductValidator.Validate(new()
+        {
+            Name = name, Price = price, ImageData = imageData, CategoryId = Guid.NewGuid()
+        }));
+
+        Assert.Equal(message, exception.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    public void CreateProductRatingValidator_Throws_ForInvalidStars(int stars)
+    {
+        Assert.Throws<ProductRatingInvalidDataException>(() => CreateProductRatingValidator.Validate(new()
+        {
+            Stars = stars, Comment = "ok", Name = "Alice", ProductId = Guid.NewGuid(), UserId = Guid.NewGuid()
+        }));
+    }
+
+    [Fact]
+    public async Task CreateProductRating_PersistsRating()
+    {
+        var product = AddProduct(AddCategory());
+        var user = AddUser();
+
+        var result = await new CreateProductRatingHandler(Db).Handle(new CreateProductRatingCommand
+        {
+            ProductId = product.Id, UserId = user.Id, Name = user.Name, Stars = 5, Comment = "great"
+        }, default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(5, (await Db.ProductRatings.AsNoTracking().SingleAsync()).Stars);
+    }
+
+    [Fact]
     public async Task DeleteCategory_SoftDeletes_AndKeepsProducts()
     {
         var category = AddCategory();

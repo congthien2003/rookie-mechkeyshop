@@ -65,7 +65,6 @@ Key rules that differ from defaults:
 - **No repository layer** in handlers. Inject `IApplicationDbContext`. The repositories used to filter and load data for you, so handlers must do it: filter `!x.IsDeleted`, delete by setting `IsDeleted = true` (never `Remove`), and `Include` what the mapping reads (e.g. `ProductRatings` for `TotalRating`).
 - **One file per use case** contains request class + validator class + handler class. File name matches the command/query name (e.g. `CreateCategory.cs`).
 - **Controller injects `ISender`** only (from MediatR). One-liner endpoints: `await _sender.Send(new CreateCategoryCommand { ... }, ct)`.
-- **Do NOT delete old service code**. The legacy use-case services (`CategoryService`, `ProductService`, `ProductRatingService`, `OrderService`, `ApplicationUserService`, `AuthenticationService`, `DashboardService`) have no callers left; do not use them in new code.
 - Command naming: `{Action}{Entity}Command`. Query naming: `Get{Entity}{Filter}Query`. Validator: `{Action}{Entity}Validator`. Handler: `{Action}{Entity}Handler` / `Get{Entity}{Filter}Handler`.
 - **Result pattern**: All command/query return `Result`, `Result<T>` or `Result<PagedResult<T>>`. A few endpoints (`orders/{id}`, `PUT/DELETE orders`, `supabase/delete-image`) unwrap it to keep their existing response shape.
 - Handlers that need a transaction use `IProductUnitOfWork` / `IOrderUnitOfWork`. Product images go through `IImageService`; product and category writes clear Redis with `RemoveByPrefixAsync`.
@@ -81,9 +80,9 @@ Key rules that differ from defaults:
 
 ### Testing
 
-- Framework: **xUnit** + **Moq** + **MockQueryable.Moq** (for mocking EF Core `DbSet`)
+- Framework: **xUnit** + **Moq** + EF Core InMemory (`test/Abstraction`); handler tests extend `HandlerTestBase`
 - Test projects under `MechKey/test/`: `Application.Tests`, `Domain.Test`, `Repository.Test`, `Abstraction`
-- Run single test: `dotnet test MechKey\MechKey.sln --filter "FullyQualifiedName~CategoryServiceTest"`
+- Run single test: `dotnet test MechKey\MechKey.sln --filter "FullyQualifiedName~CatalogHandlerTest"`
 - No CI workflows configured (`.github/workflows/` is empty).
 
 ## Client (`client/`)

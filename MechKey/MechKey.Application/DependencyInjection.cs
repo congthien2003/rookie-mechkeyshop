@@ -24,15 +24,6 @@ namespace Application
             service.AddScoped<IImageService, ImageService>();
             service.AddScoped<IProductSalesTracker, ProductSalesTracker>();
 
-            // Legacy use-case services, replaced by command/query handlers. Do not use in new code
-            service.AddScoped<IApplicaionUserService, ApplicationUserService>();
-            service.AddScoped<IAuthenticationService, AuthenticationService>();
-            service.AddScoped<IProductService, ProductService>();
-            service.AddScoped<IProductRatingService, ProductRatingService>();
-            service.AddScoped<ICategoryService, CategoryService>();
-            service.AddScoped<IOrderService, OrderService>();
-            service.AddScoped<IDashboardService, DashboardService>();
-
             // Register MediatR from this assembly
             service.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
 
